@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; style-src 'self'; script-src 'self'; worker-src 'self' blob:">
+  <title>Entrelinhas</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-icon">e.</div><span>entrelinhas</span></div>
+      <div class="nav-label">MENU</div>
+      <button class="nav-item active" id="home-button"><span>▦</span> Minha biblioteca</button>
+      <div class="sidebar-bottom"><div class="folder-label">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; Alterar pasta</button></div>
+    </aside>
+    <main>
+      <section id="library-view">
+        <header class="topbar"><span>SEU ESPAÇO DE LEITURA</span><button id="refresh" class="icon-button" title="Atualizar biblioteca" aria-label="Atualizar biblioteca">↻</button></header>
+        <div class="content">
+          <div class="heading-row"><div><div class="eyebrow"><span></span> SUA COLEÇÃO</div><h1>Minha biblioteca<span>.</span></h1><p class="subtitle">Sua coleção de livros...</p></div><button class="primary" id="select-folder"> <span>＋</span> Escolher pasta</button></div>
+          <div class="collection-bar"><div><strong>Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
+          <div id="message" class="message" hidden></div>
+          <div id="books" class="books"></div>
+          <div id="empty" class="empty" hidden><div class="empty-icon">▤</div><h2>Adicione sua coleção de livros.</h2><p id="empty-text">Escolha uma pasta com seus livros em PDF para começar a sua coleção.</p><button id="empty-button" class="primary">Escolher pasta</button></div>
+        </div>
+      </section>
+      <section id="reader-view" hidden>
+        <header class="reader-header"><button id="back" class="text-button">← &nbsp; Biblioteca</button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página">→</button></div></header>
+        <div id="reader-scroll" class="reader-scroll"><canvas id="page-canvas"></canvas><p id="reader-error" class="reader-error" hidden></p></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="cover-dialog"><form id="cover-form"><div class="dialog-top"><div><div class="eyebrow">PERSONALIZAR</div><h2>Alterar capa</h2></div><button type="button" id="close-dialog" class="icon-button">✕</button></div><p>Escolha uma imagem JPG ou PNG para representar este livro.</p><button type="button" id="upload-cover" class="outline full">↑ &nbsp; Escolher imagem do computador</button><div class="divider">ou cole um link</div><label for="cover-url">URL da imagem</label><input id="cover-url" type="url" placeholder="https://exemplo.com/capa.jpg"><p id="cover-error" class="form-error" hidden></p><button type="submit" class="primary full">Salvar capa</button></form></dialog>
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>
