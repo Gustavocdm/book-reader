@@ -1,0 +1,13 @@
+.reading-progress {
+  margin-top: 12px;
+  color: #687e60;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.last-opened {
+  margin-top: 5px;
+  color: #9aa497;
+  font-size: 11px;
+  line-height: 1.4;
+}

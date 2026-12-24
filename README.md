@@ -17,4 +17,6 @@ Na primeira execução, selecione uma pasta contendo PDFs. A biblioteca lista os
 
 Em **Alterar capa**, escolha um JPG/PNG do computador ou informe a URL direta de uma imagem JPG/PNG. As capas personalizadas e a pasta selecionada são armazenadas nos dados locais do aplicativo, sem modificar os PDFs. A primeira página é usada como prévia quando não há capa personalizada.
 
-Esta é uma versão inicial: ainda não há instalação empacotada, busca no conteúdo, marcadores ou persistência da página de leitura. PDFs protegidos por senha não são suportados nesta versão.
+O progresso de leitura e a última abertura são salvos localmente. Ao abrir um livro novamente, a leitura continua na última página visitada. A biblioteca apresenta primeiro os livros abertos mais recentemente.
+
+Esta é uma versão inicial: ainda não há instalação empacotada, busca no conteúdo ou marcadores. PDFs protegidos por senha não são suportados nesta versão.

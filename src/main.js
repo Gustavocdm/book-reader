@@ -5,20 +5,24 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 let window;
-let settings = { folder: null, covers: {} };
+let settings = { folder: null, covers: {}, progress: {} };
+let settingsWrite = Promise.resolve();
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 const coverDir = () => path.join(app.getPath('userData'), 'covers');
 const bookId = (file) => crypto.createHash('sha256').update(file).digest('hex');
 
 async function saveSettings() {
-  await fs.mkdir(app.getPath('userData'), { recursive: true });
-  await fs.writeFile(settingsPath(), JSON.stringify(settings, null, 2));
+  settingsWrite = settingsWrite.catch(() => {}).then(async () => {
+    await fs.mkdir(app.getPath('userData'), { recursive: true });
+    await fs.writeFile(settingsPath(), JSON.stringify(settings, null, 2));
+  });
+  return settingsWrite;
 }
 
 async function loadSettings() {
   try {
     const saved = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
-    settings = { folder: saved.folder || null, covers: saved.covers || {} };
+    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {} };
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Não foi possível carregar as configurações:', error);
   }
@@ -29,12 +33,12 @@ async function listBooks() {
   try {
     const entries = await fs.readdir(settings.folder, { withFileTypes: true });
     const books = entries.filter((entry) => entry.isFile() && path.extname(entry.name).toLowerCase() === '.pdf')
-      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
       .map((entry) => {
         const file = path.join(settings.folder, entry.name);
         const id = bookId(file);
-        return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null };
-      });
+        return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null, progress: settings.progress[id] || null };
+      })
+      .sort((a, b) => (b.progress?.lastOpened || '').localeCompare(a.progress?.lastOpened || '') || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
     return { folder: settings.folder, books };
   } catch {
     return { folder: settings.folder, books: [], error: 'Não foi possível acessar a pasta. Escolha outra pasta ou tente atualizar.' };
@@ -65,11 +69,45 @@ async function saveCover(id, data) {
 app.whenReady().then(async () => {
   await loadSettings();
   window = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 800, minHeight: 600, fullscreen: true,
+    width: 1440, height: 900, minWidth: 800, minHeight: 600,
     backgroundColor: '#f7f6f2',
     title: 'Entrelinhas',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
+  let wasMaximized = true;
+  let windowBounds = window.getBounds();
+  let inFullscreen = false;
+  window.on('maximize', () => { if (!inFullscreen && !window.isFullScreen()) wasMaximized = true; });
+  window.on('unmaximize', () => { if (!inFullscreen && !window.isFullScreen()) wasMaximized = false; });
+  const rememberBounds = () => {
+    if (!inFullscreen && !window.isFullScreen() && !window.isMaximized()) windowBounds = window.getBounds();
+  };
+  window.on('move', rememberBounds);
+  window.on('resize', rememberBounds);
+  window.on('enter-full-screen', () => { inFullscreen = true; });
+  window.on('leave-full-screen', () => {
+    if (wasMaximized) {
+      window.maximize();
+    } else {
+      window.unmaximize();
+      window.setBounds(windowBounds);
+    }
+    inFullscreen = false;
+  });
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11' && !input.isAutoRepeat) {
+      if (!window.isFullScreen()) {
+        wasMaximized = window.isMaximized();
+        if (!wasMaximized) windowBounds = window.getBounds();
+        inFullscreen = true;
+      }
+      window.setFullScreen(!window.isFullScreen());
+      event.preventDefault();
+    }
+  });
+  window.maximize();
+  inFullscreen = true;
+  window.setFullScreen(true);
   window.loadFile(path.join(__dirname, 'index.html'));
 });
 
@@ -86,6 +124,13 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
+ipcMain.handle('book:progress', async (_event, id, page, total, opened) => {
+  await findBook(id);
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof opened !== 'boolean') throw new Error('Progresso inválido.');
+  const previous = settings.progress[id];
+  settings.progress[id] = { page, total, lastOpened: opened ? new Date().toISOString() : previous?.lastOpened || null };
+  await saveSettings();
+});
 ipcMain.handle('cover:choose', async (_event, id) => {
   const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Imagens', extensions: ['jpg', 'jpeg', 'png'] }] });
   if (!result.canceled && result.filePaths[0]) await saveCover(id, await fs.readFile(result.filePaths[0]));

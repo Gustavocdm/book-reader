@@ -8,6 +8,8 @@ let pdf = null;
 let pageNumber = 1;
 let renderVersion = 0;
 let libraryVersion = 0;
+let currentBook = null;
+let progressWrite = Promise.resolve();
 
 function showError(error) {
   $('#message').textContent = error.message || 'Ocorreu um erro. Tente novamente.';
@@ -51,9 +53,14 @@ function renderLibrary(data) {
       img.src = `${book.cover}?v=${Date.now()}`;
       img.onerror = () => img.remove();
       cover.append(img);
-    } else {
-      makeThumbnail(book, cover, version);
     }
+    const progress = document.createElement('div');
+    progress.className = 'reading-progress';
+    const lastOpened = document.createElement('div');
+    lastOpened.className = 'last-opened';
+    lastOpened.textContent = book.progress?.lastOpened ? `Última abertura: ${new Date(book.progress.lastOpened).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Nunca lido';
+    updateProgressLabel(progress, book.progress?.page || 0, book.progress?.total);
+    if (!book.cover || !book.progress?.total) makeThumbnail(book, cover, version, progress);
     cover.addEventListener('click', () => openBook(book));
     const info = document.createElement('div');
     info.className = 'book-info';
@@ -72,18 +79,26 @@ function renderLibrary(data) {
       $('#cover-error').hidden = true;
       $('#cover-dialog').showModal();
     });
-    info.append(title, details, edit);
+    info.append(title, details, progress, lastOpened, edit);
     card.append(cover, info);
     $('#books').append(card);
   }
 }
 
-async function makeThumbnail(book, cover, version) {
+function updateProgressLabel(element, page, total) {
+  const percentage = total ? Math.round(page / total * 100) : 0;
+  element.textContent = `${page} / ${total || '—'} páginas · ${percentage}%`;
+}
+
+async function makeThumbnail(book, cover, version, progress) {
   let document;
   try {
     const data = await window.library.readBook(book.id);
     if (version !== libraryVersion) return;
     document = await pdfjs.getDocument({ data }).promise;
+    if (version !== libraryVersion) return;
+    updateProgressLabel(progress, book.progress?.page || 0, document.numPages);
+    if (book.cover) return;
     const page = await document.getPage(1);
     const viewport = page.getViewport({ scale: 0.45 });
     const canvas = window.document.createElement('canvas');
@@ -109,8 +124,9 @@ async function openBook(book) {
     const loaded = await pdfjs.getDocument({ data }).promise;
     if (version !== renderVersion) { await loaded.destroy(); return; }
     pdf = loaded;
-    pageNumber = 1;
-    await renderPage();
+    currentBook = book;
+    pageNumber = Math.min(book.progress?.page || 1, pdf.numPages);
+    await renderPage(true);
   } catch (error) {
     if (version !== renderVersion) return;
     $('#reader-error').textContent = `Não foi possível abrir este PDF. ${error.message || ''}`;
@@ -119,7 +135,7 @@ async function openBook(book) {
   }
 }
 
-async function renderPage() {
+async function renderPage(opened = false) {
   if (!pdf) return;
   const current = pdf;
   const page = await current.getPage(pageNumber);
@@ -129,11 +145,21 @@ async function renderPage() {
   canvas.width = viewport.width;
   canvas.height = viewport.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  if (current !== pdf) return;
   canvas.hidden = false;
   $('#page-info').textContent = `${pageNumber} / ${pdf.numPages}`;
   $('#previous').disabled = pageNumber <= 1;
   $('#next').disabled = pageNumber >= pdf.numPages;
   $('#reader-scroll').scrollTop = 0;
+  const book = currentBook;
+  const savedPage = pageNumber;
+  progressWrite = progressWrite.catch(() => {}).then(() => window.library.saveProgress(book.id, savedPage, current.numPages, opened));
+  try {
+    await progressWrite;
+  } catch (error) {
+    $('#reader-error').textContent = `Não foi possível salvar o progresso. ${error.message || ''}`;
+    $('#reader-error').hidden = false;
+  }
 }
 
 let rendering = false;
@@ -149,6 +175,8 @@ function goHome() {
   $('#reader-view').hidden = true;
   $('#library-view').hidden = false;
   if (pdf) { pdf.destroy(); pdf = null; }
+  currentBook = null;
+  progressWrite.catch(() => {}).then(refresh);
 }
 
 $('#select-folder').addEventListener('click', chooseFolder);
