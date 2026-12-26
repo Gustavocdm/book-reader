@@ -7,6 +7,7 @@
   <title>Entrelinhas</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="progress.css">
+  <link rel="stylesheet" href="categories.css">
 </head>
 <body>
   <div class="app">
@@ -14,6 +15,8 @@
       <div class="brand"><div class="brand-icon">e.</div><span>entrelinhas</span></div>
       <div class="nav-label">MENU</div>
       <button class="nav-item active" id="home-button"><span>▦</span> Minha biblioteca</button>
+      <div class="category-heading"><span>CATEGORIAS</span><button id="add-category" class="category-add" aria-label="Criar categoria" title="Criar categoria">＋</button></div>
+      <div id="sidebar-categories" class="sidebar-categories"></div>
       <div class="sidebar-bottom"><div class="folder-label">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; Alterar pasta</button></div>
     </aside>
     <main>
@@ -21,9 +24,10 @@
         <header class="topbar"><span>SEU ESPAÇO DE LEITURA</span><button id="refresh" class="icon-button" title="Atualizar biblioteca" aria-label="Atualizar biblioteca">↻</button></header>
         <div class="content">
           <div class="heading-row"><div><div class="eyebrow"><span></span> SUA COLEÇÃO</div><h1>Minha biblioteca<span>.</span></h1><p class="subtitle">Sua coleção de livros...</p></div><button class="primary" id="select-folder"> <span>＋</span> Escolher pasta</button></div>
-          <div class="collection-bar"><div><strong>Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
+          <div id="category-shelf" class="category-shelf" hidden><div class="shelf-label"><span class="shelf-title">SUAS CATEGORIAS</span><button id="shelf-add-category" class="category-target-add" type="button" title="Criar categoria" aria-label="Criar categoria">+</button><span class="shelf-hint">Arraste um livro para organizar</span></div><div id="category-targets" class="category-targets"></div></div>
+          <div class="collection-bar"><div><strong id="collection-title">Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
           <div id="message" class="message" hidden></div>
-          <div id="books" class="books"></div>
+          <div id="books" class="book-sections"></div>
           <div id="empty" class="empty" hidden><div class="empty-icon">▤</div><h2>Adicione sua coleção de livros.</h2><p id="empty-text">Escolha uma pasta com seus livros em PDF para começar a sua coleção.</p><button id="empty-button" class="primary">Escolher pasta</button></div>
         </div>
       </section>
@@ -34,6 +38,9 @@
     </main>
   </div>
   <dialog id="cover-dialog"><form id="cover-form"><div class="dialog-top"><div><div class="eyebrow">PERSONALIZAR</div><h2>Alterar capa</h2></div><button type="button" id="close-dialog" class="icon-button">✕</button></div><p>Escolha uma imagem JPG ou PNG para representar este livro.</p><button type="button" id="upload-cover" class="outline full">↑ &nbsp; Escolher imagem do computador</button><div class="divider">ou cole um link</div><label for="cover-url">URL da imagem</label><input id="cover-url" type="url" placeholder="https://exemplo.com/capa.jpg"><p id="cover-error" class="form-error" hidden></p><button type="submit" class="primary full">Salvar capa</button></form></dialog>
+  <dialog id="new-category-dialog"><form id="new-category-form"><div class="dialog-top"><h2>Nova categoria</h2><button type="button" class="icon-button" data-close="new-category-dialog" aria-label="Fechar">✕</button></div><p>Crie uma categoria para organizar sua biblioteca.</p><label for="category-name">Nome da categoria</label><input id="category-name" maxlength="60" required placeholder="Ex.: Ficção"><p id="new-category-error" class="form-error" hidden></p><button type="submit" class="primary full">Criar categoria</button></form></dialog>
+  <dialog id="book-category-dialog"><form id="book-category-form"><div class="dialog-top"><h2>Categorias do livro</h2><button type="button" class="icon-button" data-close="book-category-dialog" aria-label="Fechar">✕</button></div><p id="book-category-description"></p><div id="category-options" class="category-options"></div><p id="book-category-error" class="form-error" hidden></p><button type="submit" class="primary full">Salvar categorias</button></form></dialog>
+  <dialog id="move-dialog"><form id="move-form"><div class="dialog-top"><h2>Mover livro</h2><button type="button" class="icon-button" data-close="move-dialog" aria-label="Fechar">✕</button></div><p id="move-description"></p><p id="move-error" class="form-error" hidden></p><div class="dialog-actions"><button type="button" class="outline" data-close="move-dialog">Cancelar</button><button type="submit" class="primary">Confirmar movimentação</button></div></form></dialog>
   <script type="module" src="renderer.js"></script>
 </body>
 </html>

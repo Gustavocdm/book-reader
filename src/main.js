@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 let window;
-let settings = { folder: null, covers: {}, progress: {} };
+let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {} };
 let settingsWrite = Promise.resolve();
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 const coverDir = () => path.join(app.getPath('userData'), 'covers');
@@ -22,26 +22,26 @@ async function saveSettings() {
 async function loadSettings() {
   try {
     const saved = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
-    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {} };
+    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {}, categories: saved.categories || [], bookCategories: saved.bookCategories || {} };
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Não foi possível carregar as configurações:', error);
   }
 }
 
 async function listBooks() {
-  if (!settings.folder) return { folder: null, books: [] };
+  if (!settings.folder) return { folder: null, books: [], categories: settings.categories };
   try {
     const entries = await fs.readdir(settings.folder, { withFileTypes: true });
     const books = entries.filter((entry) => entry.isFile() && path.extname(entry.name).toLowerCase() === '.pdf')
       .map((entry) => {
         const file = path.join(settings.folder, entry.name);
         const id = bookId(file);
-        return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null, progress: settings.progress[id] || null };
+        return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null, progress: settings.progress[id] || null, categoryIds: settings.bookCategories[id] || [] };
       })
       .sort((a, b) => (b.progress?.lastOpened || '').localeCompare(a.progress?.lastOpened || '') || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
-    return { folder: settings.folder, books };
+    return { folder: settings.folder, books, categories: settings.categories };
   } catch {
-    return { folder: settings.folder, books: [], error: 'Não foi possível acessar a pasta. Escolha outra pasta ou tente atualizar.' };
+    return { folder: settings.folder, books: [], categories: settings.categories, error: 'Não foi possível acessar a pasta. Escolha outra pasta ou tente atualizar.' };
   }
 }
 
@@ -124,6 +124,22 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
+ipcMain.handle('category:create', async (_event, input) => {
+  if (typeof input !== 'string') throw new Error('Nome de categoria inválido.');
+  const name = input.trim();
+  if (!name || name.length > 60) throw new Error('Informe um nome com até 60 caracteres.');
+  if (settings.categories.some((category) => category.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))) throw new Error('Já existe uma categoria com esse nome.');
+  settings.categories.push({ id: crypto.randomUUID(), name });
+  await saveSettings();
+  return listBooks();
+});
+ipcMain.handle('book:categories', async (_event, id, categoryIds) => {
+  await findBook(id);
+  if (!Array.isArray(categoryIds) || categoryIds.some((categoryId) => !settings.categories.some((category) => category.id === categoryId))) throw new Error('Categoria inválida.');
+  settings.bookCategories[id] = [...new Set(categoryIds)];
+  await saveSettings();
+  return listBooks();
+});
 ipcMain.handle('book:progress', async (_event, id, page, total, opened) => {
   await findBook(id);
   if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof opened !== 'boolean') throw new Error('Progresso inválido.');
