@@ -1,4 +1,5 @@
 import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
+import { toggleCategory, selectSidebarCategory, filterBooks } from './category-filter.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -10,11 +11,134 @@ let renderVersion = 0;
 let libraryVersion = 0;
 let currentBook = null;
 let progressWrite = Promise.resolve();
+let readerSession = null;
+let sessionWrite = Promise.resolve();
 const activeCategories = new Set();
+let renderedCategoryIds = '';
+let expandedSidebarCategory = null;
+let detailBookId = null;
+let detailVersion = 0;
 let draggedBookId = null;
 let pendingMove = null;
 const collapsedCategories = new Set();
 let contextMenu = null;
+const previewCache = new Map();
+const previewQueue = [];
+let activePreviews = 0;
+const maxActivePreviews = 2;
+
+function closeDialog(dialog) {
+  if (!dialog.open || dialog.classList.contains('is-closing')) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    dialog.close();
+    return;
+  }
+  dialog.classList.add('is-closing');
+  let timeout;
+  const finish = () => {
+    clearTimeout(timeout);
+    dialog.removeEventListener('animationend', onAnimationEnd);
+    dialog.close();
+    dialog.classList.remove('is-closing');
+  };
+  const onAnimationEnd = (event) => {
+    if (event.target === dialog && !event.pseudoElement) finish();
+  };
+  dialog.addEventListener('animationend', onAnimationEnd);
+  timeout = setTimeout(finish, 350);
+}
+
+document.querySelectorAll('dialog').forEach((dialog) => {
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeDialog(dialog);
+  });
+});
+const sidebarResizer = $('#sidebar-resizer');
+const sidebar = $('.sidebar');
+const sidebarMinWidth = 180;
+const sidebarStorageKey = 'entrelinhas:sidebar-width';
+
+function sidebarMaxWidth() {
+  return Math.max(sidebarMinWidth, Math.floor(window.innerWidth * 0.4) - sidebarResizer.offsetWidth);
+}
+
+function setSidebarWidth(width, persist = true) {
+  const clamped = Math.max(sidebarMinWidth, Math.min(sidebarMaxWidth(), width));
+  document.documentElement.style.setProperty('--sidebar-width', `${clamped}px`);
+  sidebarResizer.setAttribute('aria-valuemin', String(sidebarMinWidth));
+  sidebarResizer.setAttribute('aria-valuemax', String(sidebarMaxWidth()));
+  sidebarResizer.setAttribute('aria-valuenow', String(clamped));
+  if (persist) localStorage.setItem(sidebarStorageKey, String(clamped));
+}
+
+const savedSidebarWidth = Number(localStorage.getItem(sidebarStorageKey));
+setSidebarWidth(Number.isFinite(savedSidebarWidth) && savedSidebarWidth > 0 ? savedSidebarWidth : 242, false);
+sidebarResizer.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  sidebarResizer.setPointerCapture(event.pointerId);
+  document.body.classList.add('resizing-sidebar');
+});
+sidebarResizer.addEventListener('pointermove', (event) => {
+  if (sidebarResizer.hasPointerCapture(event.pointerId)) setSidebarWidth(event.clientX);
+});
+function endSidebarResize() {
+  document.body.classList.remove('resizing-sidebar');
+}
+sidebarResizer.addEventListener('pointerup', endSidebarResize);
+sidebarResizer.addEventListener('pointercancel', endSidebarResize);
+sidebarResizer.addEventListener('lostpointercapture', endSidebarResize);
+sidebarResizer.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  const step = event.shiftKey ? 30 : 10;
+  setSidebarWidth(sidebar.getBoundingClientRect().width + (event.key === 'ArrowRight' ? step : -step));
+});
+window.addEventListener('resize', () => setSidebarWidth(sidebar.getBoundingClientRect().width, false));
+
+function runPreviewQueue() {
+  while (activePreviews < maxActivePreviews && previewQueue.length) {
+    const job = previewQueue.shift();
+    activePreviews++;
+    loadPreview(job.book).then(job.resolve, job.reject).finally(() => {
+      activePreviews--;
+      runPreviewQueue();
+    });
+  }
+}
+
+function getPreview(book) {
+  if (!previewCache.has(book.id)) {
+    const promise = new Promise((resolve, reject) => {
+      previewQueue.push({ book, resolve, reject });
+      runPreviewQueue();
+    });
+    previewCache.set(book.id, promise);
+    promise.catch(() => {
+      if (previewCache.get(book.id) === promise) previewCache.delete(book.id);
+    });
+  }
+  return previewCache.get(book.id);
+}
+
+async function loadPreview(book) {
+  let document;
+  try {
+    const data = await window.library.readBook(book.id);
+    document = await pdfjs.getDocument({ data }).promise;
+    const page = await document.getPage(1);
+    const original = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(1, 240 / original.width, 340 / original.height) });
+    const canvas = window.document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    return { total: document.numPages, image: canvas.toDataURL('image/png') };
+  } finally {
+    if (document) await document.destroy();
+  }
+}
 
 function closeContextMenu() {
   if (contextMenu) contextMenu.remove();
@@ -26,12 +150,61 @@ function showError(error) {
   $('#message').hidden = false;
 }
 
+function queueSession(operation) {
+  sessionWrite = sessionWrite.catch(() => {}).then(operation);
+  sessionWrite.catch((error) => {
+    console.error('Não foi possível registrar a sessão:', error);
+    if (!$('#reader-view').hidden) {
+      $('#reader-error').textContent = `Não foi possível registrar a sessão de leitura. ${error.message || ''}`;
+      $('#reader-error').hidden = false;
+    }
+  });
+}
+
+function recordSessionPage(bookId, page, total, opened) {
+  if (opened) {
+    const session = { bookId, id: null, active: document.hasFocus() && !document.hidden };
+    readerSession = session;
+    queueSession(async () => { session.id = await window.library.startSession(bookId, page, total, session.active); });
+  } else if (readerSession?.bookId === bookId) {
+    const session = readerSession;
+    queueSession(() => session.id ? window.library.visitPage(bookId, session.id, page) : undefined);
+  }
+}
+
+function syncSessionActivity() {
+  const session = readerSession;
+  if (!session) return;
+  const active = !$('#reader-view').hidden && !document.hidden && document.hasFocus();
+  if (session.active === active) return;
+  session.active = active;
+  queueSession(() => session.id ? window.library.sessionActivity(session.bookId, session.id, active) : undefined);
+}
+
+function stopReadingSession() {
+  const session = readerSession;
+  readerSession = null;
+  if (session) queueSession(() => session.id ? window.library.endSession(session.bookId, session.id) : undefined);
+}
+
+window.addEventListener('focus', syncSessionActivity);
+window.addEventListener('blur', syncSessionActivity);
+document.addEventListener('visibilitychange', syncSessionActivity);
+setInterval(() => {
+  const session = readerSession;
+  if (session?.active) queueSession(() => session.id ? window.library.sessionPulse(session.bookId, session.id) : undefined);
+}, 15000);
+
 async function refresh() {
   try { renderLibrary(await window.library.list()); } catch (error) { showError(error); }
 }
 
 async function chooseFolder() {
-  try { renderLibrary(await window.library.chooseFolder()); } catch (error) { showError(error); }
+  try {
+    const data = await window.library.chooseFolder();
+    if (data.folder !== library.folder) previewCache.clear();
+    renderLibrary(data);
+  } catch (error) { showError(error); }
 }
 
 function renderLibrary(data) {
@@ -41,12 +214,24 @@ function renderLibrary(data) {
   for (const id of activeCategories) {
     if (!data.categories.some((category) => category.id === id)) activeCategories.delete(id);
   }
-  renderCategories();
+  if (expandedSidebarCategory && !activeCategories.has(expandedSidebarCategory)) expandedSidebarCategory = null;
+  const categoryIds = JSON.stringify(data.categories.map((category) => [category.id, category.name]));
+  if (categoryIds !== renderedCategoryIds) {
+    renderCategories();
+    renderedCategoryIds = categoryIds;
+  }
+  updateCategorySelection();
+  renderSidebarBooks();
+  if (detailBookId && !$('#detail-view').hidden) {
+    const detailBook = data.books.find((book) => book.id === detailBookId);
+    if (detailBook) renderBookDetails(detailBook);
+    else goHome();
+  }
   $('#folder-path').textContent = data.folder || 'Nenhuma pasta selecionada';
   $('#message').hidden = !data.error;
   $('#message').textContent = data.error || '';
   const query = $('#search').value.trim().toLocaleLowerCase('pt-BR');
-  const categoryBooks = data.books.filter((book) => !activeCategories.size || book.categoryIds.some((id) => activeCategories.has(id)));
+  const categoryBooks = filterBooks(data.books, activeCategories);
   const books = categoryBooks.filter((book) => book.name.toLocaleLowerCase('pt-BR').includes(query));
   $('#collection-title').textContent = 'Todos os livros';
   $('#book-count').textContent = categoryBooks.length;
@@ -79,16 +264,22 @@ function renderLibrary(data) {
     const count = document.createElement('span');
     count.className = 'count';
     count.textContent = section.books.length;
-    header.append(title, count);
+    const arrow = document.createElement('span');
+    arrow.className = 'book-section-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    header.append(title, count, arrow);
     const content = document.createElement('div');
     content.className = 'book-section-content';
+    const inner = document.createElement('div');
+    inner.className = 'book-section-inner';
     const grid = document.createElement('div');
     grid.className = 'books';
-    content.append(grid);
+    inner.append(grid);
+    content.append(inner);
     const updateCollapsed = () => {
       const collapsed = collapsedCategories.has(section.id);
       header.setAttribute('aria-expanded', String(!collapsed));
-      content.hidden = collapsed;
+      inner.inert = collapsed;
     };
     header.addEventListener('click', () => {
       if (collapsedCategories.has(section.id)) collapsedCategories.delete(section.id);
@@ -101,7 +292,7 @@ function renderLibrary(data) {
       const empty = document.createElement('p');
       empty.className = 'book-section-empty';
       empty.textContent = 'Nenhum livro nesta categoria.';
-      content.append(empty);
+      inner.append(empty);
     }
     group.append(header, content);
     $('#books').append(group);
@@ -246,16 +437,14 @@ function renderCategories() {
   const targets = $('#category-targets');
   sidebar.replaceChildren();
   targets.replaceChildren();
-  $('#home-button').classList.toggle('active', !activeCategories.size);
   $('#category-shelf').hidden = false;
   const allButton = document.createElement('button');
   allButton.type = 'button';
   allButton.className = 'category-target';
   allButton.textContent = 'Todos os livros';
-  allButton.classList.toggle('active', !activeCategories.size);
-  allButton.setAttribute('aria-pressed', String(!activeCategories.size));
   allButton.addEventListener('click', () => {
     activeCategories.clear();
+    expandedSidebarCategory = null;
     renderLibrary(library);
   });
   targets.append(allButton);
@@ -264,19 +453,170 @@ function renderCategories() {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = className;
-      button.classList.toggle('active', activeCategories.has(category.id));
-      button.setAttribute('aria-pressed', String(activeCategories.has(category.id)));
+      button.dataset.categoryId = category.id;
       button.textContent = category.name;
       button.title = category.name;
       button.addEventListener('click', () => {
-        if (activeCategories.has(category.id)) activeCategories.delete(category.id);
-        else activeCategories.add(category.id);
-        if (!$('#reader-view').hidden) goHome();
+        if (container === sidebar) {
+          if (expandedSidebarCategory === category.id) {
+            selectSidebarCategory(activeCategories, category.id);
+            expandedSidebarCategory = null;
+          } else {
+            activeCategories.clear();
+            activeCategories.add(category.id);
+            expandedSidebarCategory = category.id;
+          }
+        } else {
+          toggleCategory(activeCategories, category.id);
+          expandedSidebarCategory = null;
+        }
+        if (!$('#reader-view').hidden || !$('#detail-view').hidden) goHome();
         renderLibrary(library);
       });
       makeCategoryDropTarget(button, category);
       container.append(button);
     }
+  }
+}
+
+function renderSidebarBooks() {
+  const sidebar = $('#sidebar-categories');
+  sidebar.querySelectorAll('.sidebar-book-list').forEach((list) => list.remove());
+  if (!expandedSidebarCategory) return;
+  const categoryButton = Array.from(sidebar.querySelectorAll('.category-nav'))
+    .find((button) => button.dataset.categoryId === expandedSidebarCategory);
+  if (!categoryButton) return;
+  const list = document.createElement('div');
+  list.className = 'sidebar-book-list';
+  const books = library.books.filter((book) => book.categoryIds.includes(expandedSidebarCategory));
+  for (const book of books) {
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'sidebar-book-title';
+    title.textContent = book.name;
+    title.title = book.name;
+    title.addEventListener('click', () => showBookDetails(book));
+    list.append(title);
+  }
+  categoryButton.after(list);
+}
+
+function showBookDetails(book) {
+  if (!$('#reader-view').hidden) goHome();
+  $('#library-view').hidden = true;
+  $('#reader-view').hidden = true;
+  $('#detail-view').hidden = false;
+  detailBookId = book.id;
+  renderBookDetails(book);
+}
+
+function renderBookDetails(book) {
+  const version = ++detailVersion;
+  $('#detail-title').textContent = book.name;
+  const cover = $('#detail-cover');
+  const fallback = document.createElement('span');
+  fallback.textContent = book.name;
+  cover.replaceChildren(fallback);
+  if (book.cover) {
+    const img = document.createElement('img');
+    img.alt = `Capa de ${book.name}`;
+    img.src = `${book.cover}?v=${Date.now()}`;
+    img.onerror = () => img.remove();
+    cover.append(img);
+  }
+  updateProgressLabel($('#detail-progress'), book.progress?.page || 0, book.progress?.total);
+  $('#detail-last-opened').textContent = book.progress?.lastOpened
+    ? new Date(book.progress.lastOpened).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+    : 'Nunca lido';
+  const categories = $('#detail-categories');
+  categories.replaceChildren();
+  for (const category of library.categories.filter((item) => book.categoryIds.includes(item.id))) {
+    const label = document.createElement('span');
+    label.textContent = category.name;
+    categories.append(label);
+  }
+  if (!categories.childElementCount) {
+    const label = document.createElement('span');
+    label.textContent = 'Sem categoria';
+    categories.append(label);
+  }
+  if (!book.cover || !book.progress?.total) {
+    getPreview(book).then((preview) => {
+      if (version !== detailVersion || $('#detail-view').hidden) return;
+      updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
+      if (book.cover) return;
+      const image = document.createElement('img');
+      image.alt = `Prévia de ${book.name}`;
+      image.src = preview.image;
+      cover.append(image);
+    }).catch(() => {});
+  }
+  renderReadingHistory(book.id, version);
+}
+
+function formatDuration(milliseconds) {
+  const seconds = Math.round(milliseconds / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+async function renderReadingHistory(bookId, version) {
+  const container = $('#detail-sessions');
+  container.textContent = 'Carregando histórico...';
+  try {
+    await sessionWrite.catch(() => {});
+    const sessions = await window.library.readingSessions(bookId);
+    if (version !== detailVersion || $('#detail-view').hidden) return;
+    container.replaceChildren();
+    if (!sessions.length) {
+      const empty = document.createElement('p');
+      empty.className = 'detail-history-empty';
+      empty.textContent = 'Nenhuma sessão de leitura registrada.';
+      container.append(empty);
+      return;
+    }
+    for (const session of sessions) {
+      const card = document.createElement('article');
+      card.className = 'detail-session';
+      const date = document.createElement('span');
+      date.className = 'detail-session-date';
+      const started = new Date(session.startedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+      const ended = session.endedAt ? new Date(session.endedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'em andamento';
+      date.textContent = `${started} → ${ended}`;
+      const stats = document.createElement('div');
+      stats.className = 'detail-session-stats';
+      for (const [label, value] of [
+        ['PÁGINAS LIDAS', String(session.pagesRead)],
+        ['MÉDIA POR PÁGINA', formatDuration(session.pagesRead ? session.elapsedMs / session.pagesRead : 0)],
+        ['TEMPO DE LEITURA', formatDuration(session.elapsedMs)]
+      ]) {
+        const item = document.createElement('div');
+        const heading = document.createElement('span');
+        heading.className = 'detail-session-stat-label';
+        heading.textContent = label;
+        const text = document.createElement('span');
+        text.className = 'detail-session-stat-value';
+        text.textContent = value;
+        item.append(heading, text);
+        stats.append(item);
+      }
+      card.append(date, stats);
+      container.append(card);
+    }
+  } catch (error) {
+    if (version === detailVersion) container.textContent = `Não foi possível carregar o histórico. ${error.message || ''}`;
+  }
+}
+
+function updateCategorySelection() {
+  $('#home-button').classList.toggle('active', !activeCategories.size);
+  for (const button of document.querySelectorAll('#sidebar-categories .category-nav, #category-targets .category-target')) {
+    const selected = button.dataset.categoryId ? activeCategories.has(button.dataset.categoryId) : !activeCategories.size;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
   }
 }
 
@@ -312,28 +652,25 @@ function updateProgressLabel(element, page, total) {
 }
 
 async function makeThumbnail(book, cover, version, progress) {
-  let document;
   try {
-    const data = await window.library.readBook(book.id);
+    const preview = await getPreview(book);
     if (version !== libraryVersion) return;
-    document = await pdfjs.getDocument({ data }).promise;
-    if (version !== libraryVersion) return;
-    updateProgressLabel(progress, book.progress?.page || 0, document.numPages);
+    updateProgressLabel(progress, book.progress?.page || 0, preview.total);
     if (book.cover) return;
-    const page = await document.getPage(1);
-    const viewport = page.getViewport({ scale: 0.45 });
-    const canvas = window.document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-    if (version === libraryVersion) cover.append(canvas);
+    const image = window.document.createElement('img');
+    image.alt = '';
+    image.draggable = false;
+    image.src = preview.image;
+    cover.append(image);
   } catch { /* Keep the title as a fallback for unreadable PDFs. */ }
-  finally { if (document) await document.destroy(); }
 }
 
 async function openBook(book) {
   const version = ++renderVersion;
+  ++detailVersion;
+  detailBookId = null;
   $('#library-view').hidden = true;
+  $('#detail-view').hidden = true;
   $('#reader-view').hidden = false;
   $('#reader-title').textContent = book.name;
   $('#reader-error').hidden = true;
@@ -374,6 +711,7 @@ async function renderPage(opened = false) {
   $('#reader-scroll').scrollTop = 0;
   const book = currentBook;
   const savedPage = pageNumber;
+  recordSessionPage(book.id, savedPage, current.numPages, opened);
   progressWrite = progressWrite.catch(() => {}).then(() => window.library.saveProgress(book.id, savedPage, current.numPages, opened));
   try {
     await progressWrite;
@@ -393,11 +731,15 @@ async function turnPage(direction) {
 
 function goHome() {
   ++renderVersion;
+  stopReadingSession();
+  ++detailVersion;
+  detailBookId = null;
   $('#reader-view').hidden = true;
+  $('#detail-view').hidden = true;
   $('#library-view').hidden = false;
   if (pdf) { pdf.destroy(); pdf = null; }
   currentBook = null;
-  progressWrite.catch(() => {}).then(refresh);
+  Promise.allSettled([progressWrite, sessionWrite]).then(refresh);
 }
 
 $('#select-folder').addEventListener('click', chooseFolder);
@@ -410,22 +752,27 @@ window.addEventListener('resize', closeContextMenu);
 window.addEventListener('scroll', closeContextMenu, true);
 $('#empty-button').addEventListener('click', chooseFolder);
 $('#change-folder').addEventListener('click', chooseFolder);
-$('#refresh').addEventListener('click', refresh);
+$('#refresh').addEventListener('click', () => { previewCache.clear(); refresh(); });
 $('#search').addEventListener('input', () => renderLibrary(library));
 $('#back').addEventListener('click', goHome);
-$('#home-button').addEventListener('click', () => { activeCategories.clear(); goHome(); renderLibrary(library); });
+$('#detail-back').addEventListener('click', goHome);
+$('#detail-read').addEventListener('click', () => {
+  const book = library.books.find((item) => item.id === detailBookId);
+  if (book) openBook(book);
+});
+$('#home-button').addEventListener('click', () => { activeCategories.clear(); expandedSidebarCategory = null; goHome(); renderLibrary(library); });
 $('#previous').addEventListener('click', () => turnPage(-1));
 $('#next').addEventListener('click', () => turnPage(1));
-$('#close-dialog').addEventListener('click', () => $('#cover-dialog').close());
+$('#close-dialog').addEventListener('click', () => closeDialog($('#cover-dialog')));
 $('#upload-cover').addEventListener('click', async () => {
-  try { const data = await window.library.chooseCover(selectedBook.id); $('#cover-dialog').close(); renderLibrary(data); }
+  try { const data = await window.library.chooseCover(selectedBook.id); closeDialog($('#cover-dialog')); renderLibrary(data); }
   catch (error) { $('#cover-error').textContent = error.message; $('#cover-error').hidden = false; }
 });
 $('#cover-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = event.submitter;
   button.disabled = true;
-  try { const data = await window.library.coverFromUrl(selectedBook.id, $('#cover-url').value); $('#cover-dialog').close(); renderLibrary(data); }
+  try { const data = await window.library.coverFromUrl(selectedBook.id, $('#cover-url').value); closeDialog($('#cover-dialog')); renderLibrary(data); }
   catch (error) { $('#cover-error').textContent = error.message; $('#cover-error').hidden = false; }
   finally { button.disabled = false; }
 });
@@ -435,14 +782,14 @@ $('#add-category').addEventListener('click', () => {
   $('#new-category-dialog').showModal();
 });
 $('#shelf-add-category').addEventListener('click', () => $('#add-category').click());
-document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => document.getElementById(button.dataset.close).close()));
+document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => closeDialog(document.getElementById(button.dataset.close))));
 $('#new-category-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = event.submitter;
   button.disabled = true;
   try {
     const data = await window.library.createCategory($('#category-name').value);
-    $('#new-category-dialog').close();
+    closeDialog($('#new-category-dialog'));
     renderLibrary(data);
   } catch (error) {
     $('#new-category-error').textContent = error.message;
@@ -456,7 +803,7 @@ $('#book-category-form').addEventListener('submit', async (event) => {
   try {
     const ids = Array.from($('#category-options').querySelectorAll('input:checked'), (input) => input.value);
     const data = await window.library.setCategories(selectedBook.id, ids);
-    $('#book-category-dialog').close();
+    closeDialog($('#book-category-dialog'));
     renderLibrary(data);
   } catch (error) {
     $('#book-category-error').textContent = error.message;
@@ -469,7 +816,7 @@ $('#move-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   try {
     const data = await window.library.setCategories(pendingMove.book.id, [pendingMove.category.id]);
-    $('#move-dialog').close();
+    closeDialog($('#move-dialog'));
     renderLibrary(data);
   } catch (error) {
     $('#move-error').textContent = error.message;

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="progress.css">
   <link rel="stylesheet" href="categories.css">
+  <link rel="stylesheet" href="details.css">
 </head>
 <body>
   <div class="app">
@@ -19,13 +20,14 @@
       <div id="sidebar-categories" class="sidebar-categories"></div>
       <div class="sidebar-bottom"><div class="folder-label">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; Alterar pasta</button></div>
     </aside>
+    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Ajustar largura do menu lateral" aria-orientation="vertical" tabindex="0"></div>
     <main>
       <section id="library-view">
         <header class="topbar"><span>SEU ESPAÇO DE LEITURA</span><button id="refresh" class="icon-button" title="Atualizar biblioteca" aria-label="Atualizar biblioteca">↻</button></header>
         <div class="content">
           <div class="heading-row"><div><div class="eyebrow"><span></span> SUA COLEÇÃO</div><h1>Minha biblioteca<span>.</span></h1><p class="subtitle">Sua coleção de livros...</p></div><button class="primary" id="select-folder"> <span>＋</span> Escolher pasta</button></div>
-          <div id="category-shelf" class="category-shelf" hidden><div class="shelf-label"><span class="shelf-title">SUAS CATEGORIAS</span><button id="shelf-add-category" class="category-target-add" type="button" title="Criar categoria" aria-label="Criar categoria">+</button><span class="shelf-hint">Arraste um livro para organizar</span></div><div id="category-targets" class="category-targets"></div></div>
-          <div class="collection-bar"><div><strong id="collection-title">Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
+          <div id="category-shelf" class="category-shelf" hidden><div class="shelf-label"><span class="shelf-title">SUAS CATEGORIAS</span><button id="shelf-add-category" class="category-target-add" type="button" title="Criar categoria" aria-label="Criar categoria">+</button></div><p class="shelf-hint">Arraste um livro para organizar</p><div id="category-targets" class="category-targets"></div></div>
+          <div class="collection-bar"><div><strong id="collection-title">Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
           <div id="message" class="message" hidden></div>
           <div id="books" class="book-sections"></div>
           <div id="empty" class="empty" hidden><div class="empty-icon">▤</div><h2>Adicione sua coleção de livros.</h2><p id="empty-text">Escolha uma pasta com seus livros em PDF para começar a sua coleção.</p><button id="empty-button" class="primary">Escolher pasta</button></div>
@@ -34,6 +36,30 @@
       <section id="reader-view" hidden>
         <header class="reader-header"><button id="back" class="text-button">← &nbsp; Biblioteca</button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página">→</button></div></header>
         <div id="reader-scroll" class="reader-scroll"><canvas id="page-canvas"></canvas><p id="reader-error" class="reader-error" hidden></p></div>
+      </section>
+      <section id="detail-view" hidden>
+        <header class="reader-header"><button id="detail-back" class="text-button">← &nbsp; Biblioteca</button><strong>DETALHES DO LIVRO</strong><span></span></header>
+        <div class="detail-content">
+          <div id="detail-cover" class="detail-cover"></div>
+          <div class="detail-info">
+            <div class="eyebrow">NA SUA BIBLIOTECA</div>
+            <h1 id="detail-title"></h1>
+            <p class="detail-type">DOCUMENTO PDF</p>
+            <div class="detail-divider"></div>
+            <div class="detail-label">PROGRESSO DE LEITURA</div>
+            <p id="detail-progress" class="detail-progress"></p>
+            <div class="detail-label">ÚLTIMA ABERTURA</div>
+            <p id="detail-last-opened" class="detail-value"></p>
+            <div class="detail-label">CATEGORIAS</div>
+            <div id="detail-categories" class="book-categories"></div>
+            <button id="detail-read" class="primary detail-read">Ler livro →</button>
+          </div>
+        </div>
+        <section class="detail-history" aria-labelledby="detail-history-title">
+          <h2 id="detail-history-title">Histórico de leitura</h2>
+          <p class="detail-history-hint">O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.</p>
+          <div id="detail-sessions" class="detail-sessions"></div>
+        </section>
       </section>
     </main>
   </div>

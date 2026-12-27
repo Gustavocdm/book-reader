@@ -1,0 +1,57 @@
+function settle(session, now) {
+  if (session.activeSince !== null) {
+    session.elapsedMs += Math.max(0, now - session.activeSince);
+    session.activeSince = now;
+  }
+  session.lastUpdatedAt = new Date(now).toISOString();
+}
+
+function startSession(id, page, totalPages, active, now) {
+  return {
+    id,
+    startedAt: new Date(now).toISOString(),
+    endedAt: null,
+    lastUpdatedAt: new Date(now).toISOString(),
+    totalPages,
+    pages: [page],
+    elapsedMs: 0,
+    activeSince: active ? now : null
+  };
+}
+
+function visitPage(session, page, now) {
+  if (session.endedAt) throw new Error('Esta sessão já foi encerrada.');
+  if (!Number.isSafeInteger(page) || page < 1 || page > session.totalPages) throw new Error('Página inválida.');
+  settle(session, now);
+  if (!session.pages.includes(page)) session.pages.push(page);
+}
+
+function changeActivity(session, active, now) {
+  if (session.endedAt) return;
+  settle(session, now);
+  session.activeSince = active ? now : null;
+}
+
+function finishSession(session, now) {
+  if (session.endedAt) return;
+  settle(session, now);
+  session.activeSince = null;
+  session.endedAt = new Date(now).toISOString();
+}
+
+function recoverSessions(sessions) {
+  let recovered = false;
+  for (const history of Object.values(sessions)) {
+    if (!Array.isArray(history)) continue;
+    for (const session of history) {
+      if (session.endedAt) continue;
+      // After an unexpected exit, don't count time since the last saved heartbeat.
+      session.endedAt = session.lastUpdatedAt || session.startedAt;
+      session.activeSince = null;
+      recovered = true;
+    }
+  }
+  return recovered;
+}
+
+module.exports = { startSession, visitPage, changeActivity, finishSession, recoverSessions };

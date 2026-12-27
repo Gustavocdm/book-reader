@@ -20,7 +20,7 @@ function makeApp() {
   };
   const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   vm.runInNewContext(source, {
-    require: (name) => name === 'electron' ? electron : name === 'node:fs/promises' ? mockFs : require(name),
+    require: (name) => name === 'electron' ? electron : name === 'node:fs/promises' ? mockFs : name === './reading-sessions' ? require('../src/reading-sessions') : require(name),
     __dirname: path.join(__dirname, '..', 'src'),
     console, Buffer, URL, process
   });
@@ -45,4 +45,25 @@ test('categorias são criadas, associadas e persistidas sem alterar os PDFs', as
   const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
   assert.deepEqual(saved.bookCategories[book.id], [ids[1]]);
   assert.equal(files.size, 1);
+});
+
+test('histórico de sessões é salvo e retornado para o livro', async () => {
+  const { handlers, files } = makeApp();
+  const invoke = (name, ...args) => handlers[name]({}, ...args);
+  const { books } = await invoke('library:choose');
+  const id = books[0].id;
+  const sessionId = await invoke('book:session:start', id, 4, 20, false);
+  await invoke('book:session:visit', id, sessionId, 5);
+  await invoke('book:session:visit', id, sessionId, 4);
+  await invoke('book:session:activity', id, sessionId, true);
+  await invoke('book:session:pulse', id, sessionId);
+  await invoke('book:session:end', id, sessionId);
+  const history = await invoke('book:sessions:list', id);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].pagesRead, 2);
+  assert.ok(history[0].endedAt);
+  assert.equal(typeof history[0].elapsedMs, 'number');
+  const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
+  assert.deepEqual(saved.readingSessions[id][0].pages, [4, 5]);
+  await assert.rejects(invoke('book:session:visit', id, sessionId, 21), /encerrada/);
 });

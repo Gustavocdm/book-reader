@@ -1,11 +1,12 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const { startSession, visitPage, changeActivity, finishSession, recoverSessions } = require('./reading-sessions');
 
 let window;
-let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {} };
+let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {} };
 let settingsWrite = Promise.resolve();
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 const coverDir = () => path.join(app.getPath('userData'), 'covers');
@@ -22,7 +23,8 @@ async function saveSettings() {
 async function loadSettings() {
   try {
     const saved = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
-    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {}, categories: saved.categories || [], bookCategories: saved.bookCategories || {} };
+    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {}, categories: saved.categories || [], bookCategories: saved.bookCategories || {}, readingSessions: saved.readingSessions || {} };
+    if (recoverSessions(settings.readingSessions)) await saveSettings();
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Não foi possível carregar as configurações:', error);
   }
@@ -68,6 +70,12 @@ async function saveCover(id, data) {
 
 app.whenReady().then(async () => {
   await loadSettings();
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { role: 'viewMenu' }
+  ]));
   window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 800, minHeight: 600,
     backgroundColor: '#f7f6f2',
@@ -113,6 +121,16 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) app.relaunch(), app.exit(); });
+let quitting = false;
+app.on('before-quit', (event) => {
+  if (quitting) return;
+  const active = Object.values(settings.readingSessions).flat().filter((session) => !session.endedAt);
+  if (!active.length) return;
+  event.preventDefault();
+  quitting = true;
+  for (const session of active) finishSession(session, Date.now());
+  saveSettings().catch((error) => console.error('Não foi possível salvar as sessões:', error)).finally(() => app.quit());
+});
 
 ipcMain.handle('library:list', () => listBooks());
 ipcMain.handle('library:choose', async () => {
@@ -124,6 +142,45 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
+function getSession(bookId, sessionId) {
+  const session = settings.readingSessions[bookId]?.find((item) => item.id === sessionId);
+  if (!session) throw new Error('Sessão de leitura não encontrada.');
+  return session;
+}
+
+ipcMain.handle('book:sessions:list', async (_event, id) => {
+  await findBook(id);
+  return (settings.readingSessions[id] || []).map(({ id: sessionId, startedAt, endedAt, pages, elapsedMs }) => ({
+    id: sessionId, startedAt, endedAt, pagesRead: pages.length, elapsedMs
+  })).reverse();
+});
+ipcMain.handle('book:session:start', async (_event, id, page, total, active) => {
+  await findBook(id);
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof active !== 'boolean') throw new Error('Sessão de leitura inválida.');
+  const session = startSession(crypto.randomUUID(), page, total, active, Date.now());
+  (settings.readingSessions[id] ||= []).push(session);
+  await saveSettings();
+  return session.id;
+});
+ipcMain.handle('book:session:visit', async (_event, id, sessionId, page) => {
+  visitPage(getSession(id, sessionId), page, Date.now());
+  await saveSettings();
+});
+ipcMain.handle('book:session:activity', async (_event, id, sessionId, active) => {
+  if (typeof active !== 'boolean') throw new Error('Estado de leitura inválido.');
+  changeActivity(getSession(id, sessionId), active, Date.now());
+  await saveSettings();
+});
+ipcMain.handle('book:session:pulse', async (_event, id, sessionId) => {
+  const session = getSession(id, sessionId);
+  if (session.endedAt || session.activeSince === null) return;
+  changeActivity(session, true, Date.now());
+  await saveSettings();
+});
+ipcMain.handle('book:session:end', async (_event, id, sessionId) => {
+  finishSession(getSession(id, sessionId), Date.now());
+  await saveSettings();
+});
 ipcMain.handle('category:create', async (_event, input) => {
   if (typeof input !== 'string') throw new Error('Nome de categoria inválido.');
   const name = input.trim();
