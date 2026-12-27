@@ -1,0 +1,35 @@
+html[data-theme="dark"] { color-scheme: dark; color: #e2e9df; background: #1d2420; }
+html[data-theme="dark"] body, html[data-theme="dark"] .reader-scroll { background: #1d2420; }
+html[data-theme="dark"] .sidebar, html[data-theme="dark"] .sidebar-resizer, html[data-theme="dark"] .reader-header,
+html[data-theme="dark"] dialog, html[data-theme="dark"] .book-menu-items, html[data-theme="dark"] .detail-session { background: #28322a; color: #e2e9df; }
+html[data-theme="dark"] .sidebar, html[data-theme="dark"] .reader-header, html[data-theme="dark"] .topbar { border-color: #3b493d; }
+html[data-theme="dark"] h1, html[data-theme="dark"] h2, html[data-theme="dark"] h3,
+html[data-theme="dark"] .collection-bar strong, html[data-theme="dark"] .detail-history h2,
+html[data-theme="dark"] .empty h2 { color: #e8eee6; }
+html[data-theme="dark"] .subtitle, html[data-theme="dark"] .empty, html[data-theme="dark"] .sidebar-bottom p,
+html[data-theme="dark"] .detail-history-hint, html[data-theme="dark"] dialog p { color: #acbaaa; }
+html[data-theme="dark"] .nav-item.active, html[data-theme="dark"] .category-nav.active,
+html[data-theme="dark"] .category-target.active, html[data-theme="dark"] .book-menu-items button:hover,
+html[data-theme="dark"] .sidebar-book-title:hover { background: #374b39; color: #c7e0c1; }
+html[data-theme="dark"] .category-nav, html[data-theme="dark"] .category-target,
+html[data-theme="dark"] .sidebar-book-title, html[data-theme="dark"] .book-menu-items button,
+html[data-theme="dark"] .book-section-header { color: #c0d3bb; }
+html[data-theme="dark"] .category-target, html[data-theme="dark"] .search,
+html[data-theme="dark"] .outline, html[data-theme="dark"] dialog input,
+html[data-theme="dark"] .settings-choice { background: #28322a; color: #e2e9df; border-color: #405043; }
+html[data-theme="dark"] .book-section-header, html[data-theme="dark"] .collection-bar,
+html[data-theme="dark"] .sidebar-bottom, html[data-theme="dark"] .detail-divider,
+html[data-theme="dark"] .detail-history h2, html[data-theme="dark"] .settings-tabs { border-color: #3b493d; }
+html[data-theme="dark"] .settings-folder-path, html[data-theme="dark"] .settings-choice:has(input:checked),
+html[data-theme="dark"] .book-categories span, html[data-theme="dark"] .count { background: #39483b; color: #c7e0c1; }
+html[data-theme="dark"] .settings-tab { color: #acbaaa; }
+html[data-theme="dark"] .settings-tab[aria-selected="true"] { color: #d3ebcf; }
+html[data-theme="dark"] .settings-tab[aria-selected="true"] { background: #374b39; }
+html[data-theme="dark"] .detail-session, html[data-theme="dark"] .book-menu-items,
+html[data-theme="dark"] .book-section-header { border-color: #405043; }
+html[data-theme="dark"] .detail-value, html[data-theme="dark"] .detail-progress,
+html[data-theme="dark"] .detail-session-stat-value { color: #c7e0c1; }
+html[data-theme="dark"] .book-cover, html[data-theme="dark"] .detail-cover { background: #354636; color: #d5e6d0; }
+html[data-theme="dark"] .message { background: #4a352c; color: #ffd3bc; }
+html[data-theme="dark"] .search input { background: transparent; color: #e2e9df; }
+html[data-theme="dark"] dialog::backdrop { background: #090e0bc9; }

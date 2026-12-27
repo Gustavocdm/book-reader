@@ -9,64 +9,78 @@
   <link rel="stylesheet" href="progress.css">
   <link rel="stylesheet" href="categories.css">
   <link rel="stylesheet" href="details.css">
+  <link rel="stylesheet" href="dark.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="brand"><div class="brand-icon">e.</div><span>entrelinhas</span></div>
       <div class="nav-label">MENU</div>
-      <button class="nav-item active" id="home-button"><span>▦</span> Minha biblioteca</button>
-      <div class="category-heading"><span>CATEGORIAS</span><button id="add-category" class="category-add" aria-label="Criar categoria" title="Criar categoria">＋</button></div>
+      <button class="nav-item active" id="home-button"><span>▦</span> <span data-i18n="Minha biblioteca">Minha biblioteca</span></button>
+      <div class="category-heading"><span data-i18n="CATEGORIAS">CATEGORIAS</span><button id="add-category" class="category-add" aria-label="Criar categoria" data-i18n-aria-label="Criar categoria" title="Criar categoria" data-i18n-title="Criar categoria">＋</button></div>
       <div id="sidebar-categories" class="sidebar-categories"></div>
-      <div class="sidebar-bottom"><div class="folder-label">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; Alterar pasta</button></div>
+      <div class="sidebar-bottom"><div class="folder-label" data-i18n="SUA PASTA">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; <span data-i18n="Alterar pasta">Alterar pasta</span></button></div>
     </aside>
-    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Ajustar largura do menu lateral" aria-orientation="vertical" tabindex="0"></div>
+    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Ajustar largura do menu lateral" data-i18n-aria-label="Ajustar largura do menu lateral" aria-orientation="vertical" tabindex="0"></div>
     <main>
       <section id="library-view">
-        <header class="topbar"><span>SEU ESPAÇO DE LEITURA</span><button id="refresh" class="icon-button" title="Atualizar biblioteca" aria-label="Atualizar biblioteca">↻</button></header>
+        <header class="topbar"><span data-i18n="SEU ESPAÇO DE LEITURA">SEU ESPAÇO DE LEITURA</span><button id="refresh" class="icon-button" title="Atualizar biblioteca" data-i18n-title="Atualizar biblioteca" aria-label="Atualizar biblioteca" data-i18n-aria-label="Atualizar biblioteca">↻</button></header>
         <div class="content">
-          <div class="heading-row"><div><div class="eyebrow"><span></span> SUA COLEÇÃO</div><h1>Minha biblioteca<span>.</span></h1><p class="subtitle">Sua coleção de livros...</p></div><button class="primary" id="select-folder"> <span>＋</span> Escolher pasta</button></div>
-          <div id="category-shelf" class="category-shelf" hidden><div class="shelf-label"><span class="shelf-title">SUAS CATEGORIAS</span><button id="shelf-add-category" class="category-target-add" type="button" title="Criar categoria" aria-label="Criar categoria">+</button></div><p class="shelf-hint">Arraste um livro para organizar</p><div id="category-targets" class="category-targets"></div></div>
-          <div class="collection-bar"><div><strong id="collection-title">Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg><input id="search" type="search" placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca"></label></div>
+          <div class="heading-row"><div><div class="eyebrow"><span></span> <span data-i18n="SUA COLEÇÃO">SUA COLEÇÃO</span></div><h1><span class="heading-text" data-i18n="Minha biblioteca">Minha biblioteca</span><span>.</span></h1><p class="subtitle" data-i18n="Sua coleção de livros...">Sua coleção de livros...</p></div></div>
+          <div id="category-shelf" class="category-shelf" hidden><div class="shelf-label"><span class="shelf-title" data-i18n="SUAS CATEGORIAS">SUAS CATEGORIAS</span><button id="shelf-add-category" class="category-target-add" type="button" title="Criar categoria" data-i18n-title="Criar categoria" aria-label="Criar categoria" data-i18n-aria-label="Criar categoria">+</button></div><p class="shelf-hint" data-i18n="Arraste um livro para organizar">Arraste um livro para organizar</p><div id="category-targets" class="category-targets"></div></div>
+          <div class="collection-bar"><div><strong id="collection-title">Todos os livros</strong><span id="book-count" class="count">0</span></div><label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg><input id="search" type="search" placeholder="Buscar na biblioteca..." data-i18n-placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca" data-i18n-aria-label="Buscar na biblioteca"></label></div>
           <div id="message" class="message" hidden></div>
           <div id="books" class="book-sections"></div>
-          <div id="empty" class="empty" hidden><div class="empty-icon">▤</div><h2>Adicione sua coleção de livros.</h2><p id="empty-text">Escolha uma pasta com seus livros em PDF para começar a sua coleção.</p><button id="empty-button" class="primary">Escolher pasta</button></div>
+          <div id="empty" class="empty" hidden><div class="empty-icon">▤</div><h2 data-i18n="Adicione sua coleção de livros.">Adicione sua coleção de livros.</h2><p id="empty-text">Escolha uma pasta com seus livros em PDF para começar a sua coleção.</p><button id="empty-button" class="primary" data-i18n="Escolher pasta">Escolher pasta</button></div>
         </div>
       </section>
       <section id="reader-view" hidden>
-        <header class="reader-header"><button id="back" class="text-button">← &nbsp; Biblioteca</button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página">→</button></div></header>
+        <header class="reader-header"><button id="back" class="text-button">← &nbsp; <span data-i18n="Biblioteca">Biblioteca</span></button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior" data-i18n-aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página" data-i18n-aria-label="Próxima página">→</button></div></header>
         <div id="reader-scroll" class="reader-scroll"><canvas id="page-canvas"></canvas><p id="reader-error" class="reader-error" hidden></p></div>
       </section>
       <section id="detail-view" hidden>
-        <header class="reader-header"><button id="detail-back" class="text-button">← &nbsp; Biblioteca</button><strong>DETALHES DO LIVRO</strong><span></span></header>
+        <header class="reader-header"><button id="detail-back" class="text-button">← &nbsp; <span data-i18n="Biblioteca">Biblioteca</span></button><strong data-i18n="DETALHES DO LIVRO">DETALHES DO LIVRO</strong><span></span></header>
         <div class="detail-content">
           <div id="detail-cover" class="detail-cover"></div>
           <div class="detail-info">
-            <div class="eyebrow">NA SUA BIBLIOTECA</div>
+            <div class="eyebrow" data-i18n="NA SUA BIBLIOTECA">NA SUA BIBLIOTECA</div>
             <h1 id="detail-title"></h1>
-            <p class="detail-type">DOCUMENTO PDF</p>
+            <p class="detail-type" data-i18n="DOCUMENTO PDF">DOCUMENTO PDF</p>
             <div class="detail-divider"></div>
-            <div class="detail-label">PROGRESSO DE LEITURA</div>
+            <div class="detail-label" data-i18n="PROGRESSO DE LEITURA">PROGRESSO DE LEITURA</div>
             <p id="detail-progress" class="detail-progress"></p>
-            <div class="detail-label">ÚLTIMA ABERTURA</div>
+            <div class="detail-label" data-i18n="ÚLTIMA ABERTURA">ÚLTIMA ABERTURA</div>
             <p id="detail-last-opened" class="detail-value"></p>
-            <div class="detail-label">CATEGORIAS</div>
+            <div class="detail-label" data-i18n="CATEGORIAS">CATEGORIAS</div>
             <div id="detail-categories" class="book-categories"></div>
-            <button id="detail-read" class="primary detail-read">Ler livro →</button>
+            <button id="detail-read" class="primary detail-read"><span data-i18n="Ler livro">Ler livro</span> →</button>
           </div>
         </div>
         <section class="detail-history" aria-labelledby="detail-history-title">
-          <h2 id="detail-history-title">Histórico de leitura</h2>
-          <p class="detail-history-hint">O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.</p>
+          <h2 id="detail-history-title" data-i18n="Histórico de leitura">Histórico de leitura</h2>
+          <p class="detail-history-hint" data-i18n="O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.">O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.</p>
           <div id="detail-sessions" class="detail-sessions"></div>
         </section>
       </section>
     </main>
   </div>
-  <dialog id="cover-dialog"><form id="cover-form"><div class="dialog-top"><div><div class="eyebrow">PERSONALIZAR</div><h2>Alterar capa</h2></div><button type="button" id="close-dialog" class="icon-button">✕</button></div><p>Escolha uma imagem JPG ou PNG para representar este livro.</p><button type="button" id="upload-cover" class="outline full">↑ &nbsp; Escolher imagem do computador</button><div class="divider">ou cole um link</div><label for="cover-url">URL da imagem</label><input id="cover-url" type="url" placeholder="https://exemplo.com/capa.jpg"><p id="cover-error" class="form-error" hidden></p><button type="submit" class="primary full">Salvar capa</button></form></dialog>
-  <dialog id="new-category-dialog"><form id="new-category-form"><div class="dialog-top"><h2>Nova categoria</h2><button type="button" class="icon-button" data-close="new-category-dialog" aria-label="Fechar">✕</button></div><p>Crie uma categoria para organizar sua biblioteca.</p><label for="category-name">Nome da categoria</label><input id="category-name" maxlength="60" required placeholder="Ex.: Ficção"><p id="new-category-error" class="form-error" hidden></p><button type="submit" class="primary full">Criar categoria</button></form></dialog>
-  <dialog id="book-category-dialog"><form id="book-category-form"><div class="dialog-top"><h2>Categorias do livro</h2><button type="button" class="icon-button" data-close="book-category-dialog" aria-label="Fechar">✕</button></div><p id="book-category-description"></p><div id="category-options" class="category-options"></div><p id="book-category-error" class="form-error" hidden></p><button type="submit" class="primary full">Salvar categorias</button></form></dialog>
-  <dialog id="move-dialog"><form id="move-form"><div class="dialog-top"><h2>Mover livro</h2><button type="button" class="icon-button" data-close="move-dialog" aria-label="Fechar">✕</button></div><p id="move-description"></p><p id="move-error" class="form-error" hidden></p><div class="dialog-actions"><button type="button" class="outline" data-close="move-dialog">Cancelar</button><button type="submit" class="primary">Confirmar movimentação</button></div></form></dialog>
+  <dialog id="cover-dialog"><form id="cover-form"><div class="dialog-top"><div><div class="eyebrow" data-i18n="PERSONALIZAR">PERSONALIZAR</div><h2 data-i18n="Alterar capa">Alterar capa</h2></div><button type="button" id="close-dialog" class="icon-button" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p data-i18n="Escolha uma imagem JPG ou PNG para representar este livro.">Escolha uma imagem JPG ou PNG para representar este livro.</p><button type="button" id="upload-cover" class="outline full">↑ &nbsp; <span data-i18n="Escolher imagem do computador">Escolher imagem do computador</span></button><div class="divider" data-i18n="ou cole um link">ou cole um link</div><label for="cover-url" data-i18n="URL da imagem">URL da imagem</label><input id="cover-url" type="url" placeholder="https://exemplo.com/capa.jpg" data-i18n-placeholder="https://exemplo.com/capa.jpg"><p id="cover-error" class="form-error" hidden></p><button type="submit" class="primary full" data-i18n="Salvar capa">Salvar capa</button></form></dialog>
+  <dialog id="new-category-dialog"><form id="new-category-form"><div class="dialog-top"><h2 data-i18n="Nova categoria">Nova categoria</h2><button type="button" class="icon-button" data-close="new-category-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p data-i18n="Crie uma categoria para organizar sua biblioteca.">Crie uma categoria para organizar sua biblioteca.</p><label for="category-name" data-i18n="Nome da categoria">Nome da categoria</label><input id="category-name" maxlength="60" required placeholder="Ex.: Ficção" data-i18n-placeholder="Ex.: Ficção"><p id="new-category-error" class="form-error" hidden></p><button type="submit" class="primary full" data-i18n="Criar categoria">Criar categoria</button></form></dialog>
+  <dialog id="book-category-dialog"><form id="book-category-form"><div class="dialog-top"><h2 data-i18n="Categorias do livro">Categorias do livro</h2><button type="button" class="icon-button" data-close="book-category-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="book-category-description"></p><div id="category-options" class="category-options"></div><p id="book-category-error" class="form-error" hidden></p><button type="submit" class="primary full" data-i18n="Salvar categorias">Salvar categorias</button></form></dialog>
+  <dialog id="move-dialog"><form id="move-form"><div class="dialog-top"><h2 data-i18n="Mover livro">Mover livro</h2><button type="button" class="icon-button" data-close="move-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="move-description"></p><p id="move-error" class="form-error" hidden></p><div class="dialog-actions"><button type="button" class="outline" data-close="move-dialog" data-i18n="Cancelar">Cancelar</button><button type="submit" class="primary" data-i18n="Confirmar movimentação">Confirmar movimentação</button></div></form></dialog>
+  <dialog id="settings-dialog" class="settings-dialog"><div class="dialog-top"><div><div class="eyebrow" data-i18n="PREFERÊNCIAS">PREFERÊNCIAS</div><h2 data-i18n="Configurações">Configurações</h2></div><button type="button" class="icon-button" data-close="settings-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div>
+    <div class="settings-layout"><div class="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Configurações" data-i18n-aria-label="Configurações">
+      <button id="tab-library" class="settings-tab" type="button" role="tab" aria-controls="panel-library" aria-selected="true" data-i18n="Biblioteca">Biblioteca</button>
+      <button id="tab-language" class="settings-tab" type="button" role="tab" aria-controls="panel-language" aria-selected="false" data-i18n="Idioma">Idioma</button>
+      <button id="tab-display" class="settings-tab" type="button" role="tab" aria-controls="panel-display" aria-selected="false" data-i18n="Exibição">Exibição</button>
+    </div>
+    <div class="settings-panels">
+    <div id="panel-library" class="settings-panel" role="tabpanel" aria-labelledby="tab-library"><p data-i18n="Os arquivos PDF são encontrados na pasta abaixo.">Os arquivos PDF são encontrados na pasta abaixo.</p><div class="settings-folder-label" data-i18n="PASTA DOS LIVROS">PASTA DOS LIVROS</div><div id="settings-folder-path" class="settings-folder-path"></div><button id="settings-change-folder" type="button" class="outline full" data-i18n="Alterar pasta">Alterar pasta</button></div>
+    <div id="panel-language" class="settings-panel" role="tabpanel" aria-labelledby="tab-language" hidden><p data-i18n="Selecione o idioma da interface.">Selecione o idioma da interface.</p><label class="settings-choice"><input type="radio" name="app-language" value="pt"><span data-i18n="Português">Português</span></label><label class="settings-choice"><input type="radio" name="app-language" value="en"><span data-i18n="Inglês">Inglês</span></label></div>
+    <div id="panel-display" class="settings-panel" role="tabpanel" aria-labelledby="tab-display" hidden><div class="settings-folder-label" data-i18n="Como abrir o aplicativo">Como abrir o aplicativo</div><label class="settings-choice"><input type="radio" name="startup-mode" value="window"><span data-i18n="Modo janela">Modo janela</span></label><label class="settings-choice"><input type="radio" name="startup-mode" value="maximized"><span data-i18n="Maximizado">Maximizado</span></label><label class="settings-choice"><input type="radio" name="startup-mode" value="fullscreen"><span data-i18n="Tela cheia (F11 para sair)">Tela cheia (F11 para sair)</span></label><p class="settings-hint" data-i18n="Essa alteração será aplicada na próxima abertura do aplicativo.">Essa alteração será aplicada na próxima abertura do aplicativo.</p><div class="settings-folder-label" data-i18n="Tema">Tema</div><label class="settings-choice"><input type="radio" name="app-theme" value="light"><span data-i18n="Normal">Normal</span></label><label class="settings-choice"><input type="radio" name="app-theme" value="dark"><span data-i18n="Escuro">Escuro</span></label></div>
+    <p id="settings-error" class="form-error" hidden></p>
+    </div></div>
+  </dialog>
   <script type="module" src="renderer.js"></script>
 </body>
 </html>

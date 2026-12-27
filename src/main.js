@@ -6,8 +6,12 @@ const { pathToFileURL } = require('node:url');
 const { startSession, visitPage, changeActivity, finishSession, recoverSessions } = require('./reading-sessions');
 
 let window;
-let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {} };
+let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {}, language: null, startupMode: 'fullscreen', theme: 'light' };
 let settingsWrite = Promise.resolve();
+let translate = (key) => key;
+let rebuildMenu = () => {};
+const t = (key, params) => translate(key, params);
+const getLanguage = () => settings.language || (/^pt(?:-|_|$)/i.test(app.getLocale()) ? 'pt' : 'en');
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 const coverDir = () => path.join(app.getPath('userData'), 'covers');
 const bookId = (file) => crypto.createHash('sha256').update(file).digest('hex');
@@ -23,7 +27,13 @@ async function saveSettings() {
 async function loadSettings() {
   try {
     const saved = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
-    settings = { folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {}, categories: saved.categories || [], bookCategories: saved.bookCategories || {}, readingSessions: saved.readingSessions || {} };
+    settings = {
+      folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {},
+      categories: saved.categories || [], bookCategories: saved.bookCategories || {}, readingSessions: saved.readingSessions || {},
+      language: ['pt', 'en'].includes(saved.language) ? saved.language : null,
+      startupMode: ['window', 'maximized', 'fullscreen'].includes(saved.startupMode) ? saved.startupMode : 'fullscreen',
+      theme: ['light', 'dark'].includes(saved.theme) ? saved.theme : 'light'
+    };
     if (recoverSessions(settings.readingSessions)) await saveSettings();
   } catch (error) {
     if (error.code !== 'ENOENT') console.error('Não foi possível carregar as configurações:', error);
@@ -40,27 +50,27 @@ async function listBooks() {
         const id = bookId(file);
         return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null, progress: settings.progress[id] || null, categoryIds: settings.bookCategories[id] || [] };
       })
-      .sort((a, b) => (b.progress?.lastOpened || '').localeCompare(a.progress?.lastOpened || '') || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+      .sort((a, b) => (b.progress?.lastOpened || '').localeCompare(a.progress?.lastOpened || '') || a.name.localeCompare(b.name, getLanguage() === 'en' ? 'en' : 'pt-BR', { numeric: true }));
     return { folder: settings.folder, books, categories: settings.categories };
   } catch {
-    return { folder: settings.folder, books: [], categories: settings.categories, error: 'Não foi possível acessar a pasta. Escolha outra pasta ou tente atualizar.' };
+    return { folder: settings.folder, books: [], categories: settings.categories, error: t('Não foi possível acessar a pasta. Escolha outra pasta ou tente atualizar.') };
   }
 }
 
 async function findBook(id) {
-  if (!settings.folder || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Livro inválido.');
+  if (!settings.folder || !/^[a-f0-9]{64}$/.test(id)) throw new Error(t('Livro inválido.'));
   const entries = await fs.readdir(settings.folder, { withFileTypes: true });
   const entry = entries.find((item) => item.isFile() && path.extname(item.name).toLowerCase() === '.pdf' && bookId(path.join(settings.folder, item.name)) === id);
-  if (!entry) throw new Error('Livro não encontrado. Atualize a biblioteca.');
+  if (!entry) throw new Error(t('Livro não encontrado. Atualize a biblioteca.'));
   return path.join(settings.folder, entry.name);
 }
 
 async function saveCover(id, data) {
   await findBook(id);
-  if (data.length > 10 * 1024 * 1024) throw new Error('A imagem deve ter no máximo 10 MB.');
+  if (data.length > 10 * 1024 * 1024) throw new Error(t('A imagem deve ter no máximo 10 MB.'));
   const png = data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   const jpg = data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
-  if (!png && !jpg) throw new Error('Escolha uma imagem JPG ou PNG válida.');
+  if (!png && !jpg) throw new Error(t('Escolha uma imagem JPG ou PNG válida.'));
   await fs.mkdir(coverDir(), { recursive: true });
   const target = path.join(coverDir(), `${id}.${png ? 'png' : 'jpg'}`);
   await fs.writeFile(target, data);
@@ -70,19 +80,15 @@ async function saveCover(id, data) {
 
 app.whenReady().then(async () => {
   await loadSettings();
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { role: 'fileMenu' },
-    { role: 'editMenu' },
-    { role: 'viewMenu' }
-  ]));
+  const localization = await import('./translations.mjs');
+  translate = (key, params) => localization.translate(key, getLanguage(), params);
   window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 800, minHeight: 600,
-    backgroundColor: '#f7f6f2',
+    backgroundColor: settings.theme === 'dark' ? '#1d2420' : '#f7f6f2',
     title: 'Entrelinhas',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  let wasMaximized = true;
+  let wasMaximized = false;
   let windowBounds = window.getBounds();
   let inFullscreen = false;
   window.on('maximize', () => { if (!inFullscreen && !window.isFullScreen()) wasMaximized = true; });
@@ -102,20 +108,69 @@ app.whenReady().then(async () => {
     }
     inFullscreen = false;
   });
+  const toggleFullScreen = () => {
+    if (!window.isFullScreen()) {
+      wasMaximized = window.isMaximized();
+      if (!wasMaximized) windowBounds = window.getBounds();
+      inFullscreen = true;
+    }
+    window.setFullScreen(!window.isFullScreen());
+  };
+  const openSettings = () => window.webContents.send('app:open-settings');
   window.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11' && !input.isAutoRepeat) {
-      if (!window.isFullScreen()) {
-        wasMaximized = window.isMaximized();
-        if (!wasMaximized) windowBounds = window.getBounds();
-        inFullscreen = true;
-      }
-      window.setFullScreen(!window.isFullScreen());
       event.preventDefault();
+      toggleFullScreen();
+    } else if (input.type === 'keyDown' && !input.isAutoRepeat &&
+      (input.code === 'Comma' || input.key === ',' || input.key === 'Comma') &&
+      (process.platform === 'darwin' ? input.meta : input.control) && !input.alt && !input.shift) {
+      event.preventDefault();
+      openSettings();
     }
   });
-  window.maximize();
-  inFullscreen = true;
-  window.setFullScreen(true);
+  rebuildMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{
+      label: 'Entrelinhas',
+      submenu: [{ role: 'about', label: t('Sobre o Entrelinhas') }, { type: 'separator' }, { role: 'quit', label: t('Sair') }]
+    }] : []),
+    {
+      label: t('Arquivo'),
+      submenu: [
+        { label: `${t('Configurações')} (${process.platform === 'darwin' ? '⌘+,' : 'Ctrl+,'})`, click: openSettings },
+        ...(process.platform === 'darwin' ? [] : [{ type: 'separator' }, { label: t('Sair'), role: 'quit' }])
+      ]
+    },
+    {
+      label: t('Editar'),
+      submenu: [
+        { label: t('Desfazer'), role: 'undo' },
+        { label: t('Refazer'), role: 'redo' },
+        { type: 'separator' },
+        { label: t('Recortar'), role: 'cut' },
+        { label: t('Copiar'), role: 'copy' },
+        { label: t('Colar'), role: 'paste' },
+        { label: t('Selecionar tudo'), role: 'selectAll' }
+      ]
+    },
+    {
+      label: t('Exibir'),
+      submenu: [
+        { label: t('Recarregar'), role: 'reload' },
+        { type: 'separator' },
+        { label: t('Tamanho real'), role: 'resetZoom' },
+        { label: t('Aumentar zoom'), role: 'zoomIn' },
+        { label: t('Diminuir zoom'), role: 'zoomOut' },
+        { type: 'separator' },
+        { label: t('Tela cheia'), click: toggleFullScreen }
+      ]
+    }
+  ]));
+  rebuildMenu();
+  if (settings.startupMode !== 'window') window.maximize();
+  if (settings.startupMode === 'fullscreen') {
+    inFullscreen = true;
+    window.setFullScreen(true);
+  }
   window.loadFile(path.join(__dirname, 'index.html'));
 });
 
@@ -133,8 +188,23 @@ app.on('before-quit', (event) => {
 });
 
 ipcMain.handle('library:list', () => listBooks());
+ipcMain.handle('settings:get', async () => {
+  return { language: getLanguage(), startupMode: settings.startupMode, theme: settings.theme };
+});
+ipcMain.handle('settings:update', async (_event, changes) => {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error(t('Configurações inválidas.'));
+  if (Object.keys(changes).some((key) => !['language', 'startupMode', 'theme'].includes(key))) throw new Error(t('Configurações inválidas.'));
+  if ('language' in changes && !['pt', 'en'].includes(changes.language)) throw new Error(t('Idioma inválido.'));
+  if ('startupMode' in changes && !['window', 'maximized', 'fullscreen'].includes(changes.startupMode)) throw new Error(t('Modo de exibição inválido.'));
+  if ('theme' in changes && !['light', 'dark'].includes(changes.theme)) throw new Error(t('Tema inválido.'));
+  Object.assign(settings, changes);
+  await saveSettings();
+  if ('language' in changes) rebuildMenu();
+  if ('theme' in changes && window) window.setBackgroundColor(settings.theme === 'dark' ? '#1d2420' : '#f7f6f2');
+  return { language: getLanguage(), startupMode: settings.startupMode, theme: settings.theme };
+});
 ipcMain.handle('library:choose', async () => {
-  const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'], title: 'Escolha a pasta dos seus livros' });
+  const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'], title: t('Escolha a pasta dos seus livros') });
   if (!result.canceled && result.filePaths[0]) {
     settings.folder = result.filePaths[0];
     await saveSettings();
@@ -144,7 +214,7 @@ ipcMain.handle('library:choose', async () => {
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
 function getSession(bookId, sessionId) {
   const session = settings.readingSessions[bookId]?.find((item) => item.id === sessionId);
-  if (!session) throw new Error('Sessão de leitura não encontrada.');
+  if (!session) throw new Error(t('Sessão de leitura não encontrada.'));
   return session;
 }
 
@@ -156,7 +226,7 @@ ipcMain.handle('book:sessions:list', async (_event, id) => {
 });
 ipcMain.handle('book:session:start', async (_event, id, page, total, active) => {
   await findBook(id);
-  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof active !== 'boolean') throw new Error('Sessão de leitura inválida.');
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof active !== 'boolean') throw new Error(t('Sessão de leitura inválida.'));
   const session = startSession(crypto.randomUUID(), page, total, active, Date.now());
   (settings.readingSessions[id] ||= []).push(session);
   await saveSettings();
@@ -167,7 +237,7 @@ ipcMain.handle('book:session:visit', async (_event, id, sessionId, page) => {
   await saveSettings();
 });
 ipcMain.handle('book:session:activity', async (_event, id, sessionId, active) => {
-  if (typeof active !== 'boolean') throw new Error('Estado de leitura inválido.');
+  if (typeof active !== 'boolean') throw new Error(t('Estado de leitura inválido.'));
   changeActivity(getSession(id, sessionId), active, Date.now());
   await saveSettings();
 });
@@ -182,24 +252,24 @@ ipcMain.handle('book:session:end', async (_event, id, sessionId) => {
   await saveSettings();
 });
 ipcMain.handle('category:create', async (_event, input) => {
-  if (typeof input !== 'string') throw new Error('Nome de categoria inválido.');
+  if (typeof input !== 'string') throw new Error(t('Nome de categoria inválido.'));
   const name = input.trim();
-  if (!name || name.length > 60) throw new Error('Informe um nome com até 60 caracteres.');
-  if (settings.categories.some((category) => category.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))) throw new Error('Já existe uma categoria com esse nome.');
+  if (!name || name.length > 60) throw new Error(t('Informe um nome com até 60 caracteres.'));
+  if (settings.categories.some((category) => category.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))) throw new Error(t('Já existe uma categoria com esse nome.'));
   settings.categories.push({ id: crypto.randomUUID(), name });
   await saveSettings();
   return listBooks();
 });
 ipcMain.handle('book:categories', async (_event, id, categoryIds) => {
   await findBook(id);
-  if (!Array.isArray(categoryIds) || categoryIds.some((categoryId) => !settings.categories.some((category) => category.id === categoryId))) throw new Error('Categoria inválida.');
+  if (!Array.isArray(categoryIds) || categoryIds.some((categoryId) => !settings.categories.some((category) => category.id === categoryId))) throw new Error(t('Categoria inválida.'));
   settings.bookCategories[id] = [...new Set(categoryIds)];
   await saveSettings();
   return listBooks();
 });
 ipcMain.handle('book:progress', async (_event, id, page, total, opened) => {
   await findBook(id);
-  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof opened !== 'boolean') throw new Error('Progresso inválido.');
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || total < 1 || page < 1 || page > total || typeof opened !== 'boolean') throw new Error(t('Progresso inválido.'));
   const previous = settings.progress[id];
   settings.progress[id] = { page, total, lastOpened: opened ? new Date().toISOString() : previous?.lastOpened || null };
   await saveSettings();
@@ -212,11 +282,11 @@ ipcMain.handle('cover:choose', async (_event, id) => {
 ipcMain.handle('cover:url', async (_event, id, input) => {
   await findBook(id);
   let url;
-  try { url = new URL(input); } catch { throw new Error('Informe uma URL válida.'); }
-  if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Use uma URL HTTP ou HTTPS.');
+  try { url = new URL(input); } catch { throw new Error(t('Informe uma URL válida.')); }
+  if (!['https:', 'http:'].includes(url.protocol)) throw new Error(t('Use uma URL HTTP ou HTTPS.'));
   const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error('Não foi possível baixar a imagem.');
-  if (Number(response.headers.get('content-length')) > 10 * 1024 * 1024) throw new Error('A imagem deve ter no máximo 10 MB.');
+  if (!response.ok) throw new Error(t('Não foi possível baixar a imagem.'));
+  if (Number(response.headers.get('content-length')) > 10 * 1024 * 1024) throw new Error(t('A imagem deve ter no máximo 10 MB.'));
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -224,7 +294,7 @@ ipcMain.handle('cover:url', async (_event, id, input) => {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 10 * 1024 * 1024) { await reader.cancel(); throw new Error('A imagem deve ter no máximo 10 MB.'); }
+    if (size > 10 * 1024 * 1024) { await reader.cancel(); throw new Error(t('A imagem deve ter no máximo 10 MB.')); }
     chunks.push(Buffer.from(value));
   }
   await saveCover(id, Buffer.concat(chunks));

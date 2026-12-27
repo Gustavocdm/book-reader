@@ -1,5 +1,6 @@
 import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import { toggleCategory, selectSidebarCategory, filterBooks } from './category-filter.mjs';
+import { translate } from './translations.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -26,11 +27,28 @@ const previewCache = new Map();
 const previewQueue = [];
 let activePreviews = 0;
 const maxActivePreviews = 2;
+let language = 'pt';
+let preferences = { language: 'pt', startupMode: 'fullscreen', theme: 'light' };
+const t = (key, params) => translate(key, language, params);
+const dateLocale = () => language === 'pt' ? 'pt-BR' : 'en-US';
+
+function applyLanguage(value) {
+  language = value;
+  document.documentElement.lang = language === 'pt' ? 'pt-BR' : 'en';
+  for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = t(element.dataset.i18n);
+  for (const attribute of ['title', 'placeholder', 'aria-label']) {
+    const key = `i18n${attribute.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
+    for (const element of document.querySelectorAll(`[data-i18n-${attribute}]`)) element.setAttribute(attribute, t(element.dataset[key]));
+  }
+  renderedCategoryIds = '';
+  renderLibrary(library);
+}
 
 function closeDialog(dialog) {
   if (!dialog.open || dialog.classList.contains('is-closing')) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     dialog.close();
+    syncSessionActivity();
     return;
   }
   dialog.classList.add('is-closing');
@@ -40,6 +58,7 @@ function closeDialog(dialog) {
     dialog.removeEventListener('animationend', onAnimationEnd);
     dialog.close();
     dialog.classList.remove('is-closing');
+    syncSessionActivity();
   };
   const onAnimationEnd = (event) => {
     if (event.target === dialog && !event.pseudoElement) finish();
@@ -48,12 +67,36 @@ function closeDialog(dialog) {
   timeout = setTimeout(finish, 350);
 }
 
+function openSettings() {
+  const dialog = $('#settings-dialog');
+  if (dialog.open) return;
+  $('#settings-folder-path').textContent = library.folder || t('Nenhuma pasta selecionada');
+  $('#settings-error').hidden = true;
+  for (const [name, value] of [['app-language', preferences.language], ['startup-mode', preferences.startupMode], ['app-theme', preferences.theme]]) {
+    const input = document.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (input) input.checked = true;
+  }
+  selectSettingsTab('library');
+  dialog.showModal();
+  syncSessionActivity();
+}
+
+function selectSettingsTab(tabName) {
+  for (const button of document.querySelectorAll('.settings-tab')) {
+    const selected = button.id === `tab-${tabName}`;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !selected;
+  }
+}
+
 document.querySelectorAll('dialog').forEach((dialog) => {
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
     closeDialog(dialog);
   });
 });
+window.library.onOpenSettings(openSettings);
 const sidebarResizer = $('#sidebar-resizer');
 const sidebar = $('.sidebar');
 const sidebarMinWidth = 180;
@@ -146,7 +189,7 @@ function closeContextMenu() {
 }
 
 function showError(error) {
-  $('#message').textContent = error.message || 'Ocorreu um erro. Tente novamente.';
+  $('#message').textContent = error.message || t('Ocorreu um erro. Tente novamente.');
   $('#message').hidden = false;
 }
 
@@ -155,7 +198,7 @@ function queueSession(operation) {
   sessionWrite.catch((error) => {
     console.error('Não foi possível registrar a sessão:', error);
     if (!$('#reader-view').hidden) {
-      $('#reader-error').textContent = `Não foi possível registrar a sessão de leitura. ${error.message || ''}`;
+      $('#reader-error').textContent = t('Não foi possível registrar a sessão de leitura. {error}', { error: error.message || '' });
       $('#reader-error').hidden = false;
     }
   });
@@ -175,7 +218,7 @@ function recordSessionPage(bookId, page, total, opened) {
 function syncSessionActivity() {
   const session = readerSession;
   if (!session) return;
-  const active = !$('#reader-view').hidden && !document.hidden && document.hasFocus();
+  const active = !$('#reader-view').hidden && !document.hidden && document.hasFocus() && !document.querySelector('dialog[open]');
   if (session.active === active) return;
   session.active = active;
   queueSession(() => session.id ? window.library.sessionActivity(session.bookId, session.id, active) : undefined);
@@ -227,17 +270,17 @@ function renderLibrary(data) {
     if (detailBook) renderBookDetails(detailBook);
     else goHome();
   }
-  $('#folder-path').textContent = data.folder || 'Nenhuma pasta selecionada';
+  $('#folder-path').textContent = data.folder || t('Nenhuma pasta selecionada');
   $('#message').hidden = !data.error;
   $('#message').textContent = data.error || '';
-  const query = $('#search').value.trim().toLocaleLowerCase('pt-BR');
+  const query = $('#search').value.trim().toLocaleLowerCase(dateLocale());
   const categoryBooks = filterBooks(data.books, activeCategories);
-  const books = categoryBooks.filter((book) => book.name.toLocaleLowerCase('pt-BR').includes(query));
-  $('#collection-title').textContent = 'Todos os livros';
+  const books = categoryBooks.filter((book) => book.name.toLocaleLowerCase(dateLocale()).includes(query));
+  $('#collection-title').textContent = t('Todos os livros');
   $('#book-count').textContent = categoryBooks.length;
   $('#books').replaceChildren();
   $('#empty').hidden = books.length > 0 || !!data.error;
-  $('#empty-text').textContent = query ? 'Nenhum livro encontrado para esta busca.' : activeCategories.size ? 'Nenhum livro nas categorias selecionadas. Adicione livros pelo menu ou arraste-os para uma categoria.' : data.folder ? 'Não encontramos PDFs nesta pasta. Adicione seus livros e atualize a biblioteca.' : 'Escolha uma pasta com seus livros em PDF para começar a sua coleção.';
+  $('#empty-text').textContent = t(query ? 'Nenhum livro encontrado para esta busca.' : activeCategories.size ? 'Nenhum livro nas categorias selecionadas. Adicione livros pelo menu ou arraste-os para uma categoria.' : data.folder ? 'Não encontramos PDFs nesta pasta. Adicione seus livros e atualize a biblioteca.' : 'Escolha uma pasta com seus livros em PDF para começar a sua coleção.');
   $('#empty-button').hidden = !!data.folder;
   if (!books.length) return;
   const categories = activeCategories.size ? data.categories.filter((category) => activeCategories.has(category.id)) : data.categories;
@@ -249,7 +292,7 @@ function renderLibrary(data) {
   }));
   if (!activeCategories.size) {
     const uncategorized = books.filter((book) => !book.categoryIds.some((id) => data.categories.some((category) => category.id === id)));
-    if (uncategorized.length) sections.push({ id: 'uncategorized', name: 'Sem categoria', books: uncategorized });
+    if (uncategorized.length) sections.push({ id: 'uncategorized', name: t('Sem categoria'), books: uncategorized });
   }
   for (const section of sections) {
     if (query && !section.books.length) continue;
@@ -291,7 +334,7 @@ function renderLibrary(data) {
     if (!section.books.length) {
       const empty = document.createElement('p');
       empty.className = 'book-section-empty';
-      empty.textContent = 'Nenhum livro nesta categoria.';
+      empty.textContent = t('Nenhum livro nesta categoria.');
       inner.append(empty);
     }
     group.append(header, content);
@@ -313,7 +356,7 @@ function renderLibrary(data) {
     });
     const cover = document.createElement('button');
     cover.className = 'book-cover';
-    cover.setAttribute('aria-label', `Ler ${book.name}`);
+    cover.setAttribute('aria-label', t('Ler {name}', { name: book.name }));
     const fallback = document.createElement('span');
     fallback.className = 'cover-fallback';
     fallback.textContent = book.name;
@@ -330,7 +373,7 @@ function renderLibrary(data) {
     progress.className = 'reading-progress';
     const lastOpened = document.createElement('div');
     lastOpened.className = 'last-opened';
-    lastOpened.textContent = book.progress?.lastOpened ? `Última abertura: ${new Date(book.progress.lastOpened).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Nunca lido';
+    lastOpened.textContent = book.progress?.lastOpened ? t('Última abertura: {date}', { date: new Date(book.progress.lastOpened).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('Nunca lido');
     updateProgressLabel(progress, book.progress?.page || 0, book.progress?.total);
     if (!book.cover || !book.progress?.total) makeThumbnail(book, cover, version, progress);
     cover.addEventListener('click', () => openBook(book));
@@ -341,12 +384,12 @@ function renderLibrary(data) {
     title.title = book.name;
     const details = document.createElement('div');
     details.className = 'book-details';
-    details.textContent = 'DOCUMENTO PDF';
+    details.textContent = t('DOCUMENTO PDF');
     const menu = document.createElement('details');
     menu.className = 'book-menu';
     const menuButton = document.createElement('summary');
     menuButton.textContent = '⋯';
-    menuButton.setAttribute('aria-label', `Opções de ${book.name}`);
+    menuButton.setAttribute('aria-label', t('Opções de {name}', { name: book.name }));
     card.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       closeContextMenu();
@@ -378,14 +421,14 @@ function renderLibrary(data) {
     menuItems.className = 'book-menu-items';
     const categoryButton = document.createElement('button');
     categoryButton.type = 'button';
-    categoryButton.textContent = 'Adicionar à categoria';
+    categoryButton.textContent = t('Adicionar à categoria');
     categoryButton.addEventListener('click', () => {
       menu.open = false;
       openBookCategories(book);
     });
     const edit = document.createElement('button');
     edit.type = 'button';
-    edit.textContent = 'Alterar capa';
+    edit.textContent = t('Alterar capa');
     edit.addEventListener('click', () => {
       menu.open = false;
       selectedBook = book;
@@ -426,7 +469,7 @@ function makeCategoryDropTarget(button, category) {
     const book = library.books.find((item) => item.id === draggedBookId);
     if (!book) return;
     pendingMove = { book, category };
-    $('#move-description').textContent = `Mover “${book.name}” para “${category.name}”? As outras categorias deste livro serão substituídas.`;
+    $('#move-description').textContent = t('Mover “{name}” para “{category}”? As outras categorias deste livro serão substituídas.', { name: book.name, category: category.name });
     $('#move-error').hidden = true;
     $('#move-dialog').showModal();
   });
@@ -441,7 +484,7 @@ function renderCategories() {
   const allButton = document.createElement('button');
   allButton.type = 'button';
   allButton.className = 'category-target';
-  allButton.textContent = 'Todos os livros';
+  allButton.textContent = t('Todos os livros');
   allButton.addEventListener('click', () => {
     activeCategories.clear();
     expandedSidebarCategory = null;
@@ -519,15 +562,15 @@ function renderBookDetails(book) {
   cover.replaceChildren(fallback);
   if (book.cover) {
     const img = document.createElement('img');
-    img.alt = `Capa de ${book.name}`;
+    img.alt = t('Capa de {name}', { name: book.name });
     img.src = `${book.cover}?v=${Date.now()}`;
     img.onerror = () => img.remove();
     cover.append(img);
   }
   updateProgressLabel($('#detail-progress'), book.progress?.page || 0, book.progress?.total);
   $('#detail-last-opened').textContent = book.progress?.lastOpened
-    ? new Date(book.progress.lastOpened).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
-    : 'Nunca lido';
+    ? new Date(book.progress.lastOpened).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })
+    : t('Nunca lido');
   const categories = $('#detail-categories');
   categories.replaceChildren();
   for (const category of library.categories.filter((item) => book.categoryIds.includes(item.id))) {
@@ -537,7 +580,7 @@ function renderBookDetails(book) {
   }
   if (!categories.childElementCount) {
     const label = document.createElement('span');
-    label.textContent = 'Sem categoria';
+    label.textContent = t('Sem categoria');
     categories.append(label);
   }
   if (!book.cover || !book.progress?.total) {
@@ -546,7 +589,7 @@ function renderBookDetails(book) {
       updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
       if (book.cover) return;
       const image = document.createElement('img');
-      image.alt = `Prévia de ${book.name}`;
+      image.alt = t('Prévia de {name}', { name: book.name });
       image.src = preview.image;
       cover.append(image);
     }).catch(() => {});
@@ -565,7 +608,7 @@ function formatDuration(milliseconds) {
 
 async function renderReadingHistory(bookId, version) {
   const container = $('#detail-sessions');
-  container.textContent = 'Carregando histórico...';
+  container.textContent = t('Carregando histórico...');
   try {
     await sessionWrite.catch(() => {});
     const sessions = await window.library.readingSessions(bookId);
@@ -574,7 +617,7 @@ async function renderReadingHistory(bookId, version) {
     if (!sessions.length) {
       const empty = document.createElement('p');
       empty.className = 'detail-history-empty';
-      empty.textContent = 'Nenhuma sessão de leitura registrada.';
+      empty.textContent = t('Nenhuma sessão de leitura registrada.');
       container.append(empty);
       return;
     }
@@ -583,15 +626,15 @@ async function renderReadingHistory(bookId, version) {
       card.className = 'detail-session';
       const date = document.createElement('span');
       date.className = 'detail-session-date';
-      const started = new Date(session.startedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-      const ended = session.endedAt ? new Date(session.endedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'em andamento';
+      const started = new Date(session.startedAt).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' });
+      const ended = session.endedAt ? new Date(session.endedAt).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) : t('em andamento');
       date.textContent = `${started} → ${ended}`;
       const stats = document.createElement('div');
       stats.className = 'detail-session-stats';
       for (const [label, value] of [
-        ['PÁGINAS LIDAS', String(session.pagesRead)],
-        ['MÉDIA POR PÁGINA', formatDuration(session.pagesRead ? session.elapsedMs / session.pagesRead : 0)],
-        ['TEMPO DE LEITURA', formatDuration(session.elapsedMs)]
+        [t('PÁGINAS LIDAS'), String(session.pagesRead)],
+        [t('MÉDIA POR PÁGINA'), formatDuration(session.pagesRead ? session.elapsedMs / session.pagesRead : 0)],
+        [t('TEMPO DE LEITURA'), formatDuration(session.elapsedMs)]
       ]) {
         const item = document.createElement('div');
         const heading = document.createElement('span');
@@ -607,7 +650,7 @@ async function renderReadingHistory(bookId, version) {
       container.append(card);
     }
   } catch (error) {
-    if (version === detailVersion) container.textContent = `Não foi possível carregar o histórico. ${error.message || ''}`;
+    if (version === detailVersion) container.textContent = t('Não foi possível carregar o histórico. {error}', { error: error.message || '' });
   }
 }
 
@@ -622,13 +665,13 @@ function updateCategorySelection() {
 
 function openBookCategories(book) {
   selectedBook = book;
-  $('#book-category-description').textContent = `Selecione as categorias de “${book.name}”.`;
+  $('#book-category-description').textContent = t('Selecione as categorias de “{name}”.', { name: book.name });
   $('#book-category-error').hidden = true;
   const options = $('#category-options');
   options.replaceChildren();
   if (!library.categories.length) {
     const message = document.createElement('p');
-    message.textContent = 'Crie uma categoria no menu lateral para começar.';
+    message.textContent = t('Crie uma categoria no menu lateral para começar.');
     options.append(message);
   }
   for (const category of library.categories) {
@@ -648,7 +691,7 @@ function openBookCategories(book) {
 
 function updateProgressLabel(element, page, total) {
   const percentage = total ? Math.round(page / total * 100) : 0;
-  element.textContent = `${page} / ${total || '—'} páginas · ${percentage}%`;
+  element.textContent = `${page} / ${total || '—'} ${t('páginas')} · ${percentage}%`;
 }
 
 async function makeThumbnail(book, cover, version, progress) {
@@ -675,7 +718,7 @@ async function openBook(book) {
   $('#reader-title').textContent = book.name;
   $('#reader-error').hidden = true;
   $('#page-canvas').hidden = true;
-  $('#page-info').textContent = 'Carregando...';
+  $('#page-info').textContent = t('Carregando...');
   if (pdf) { await pdf.destroy(); pdf = null; }
   try {
     const data = await window.library.readBook(book.id);
@@ -687,7 +730,7 @@ async function openBook(book) {
     await renderPage(true);
   } catch (error) {
     if (version !== renderVersion) return;
-    $('#reader-error').textContent = `Não foi possível abrir este PDF. ${error.message || ''}`;
+    $('#reader-error').textContent = t('Não foi possível abrir este PDF. {error}', { error: error.message || '' });
     $('#reader-error').hidden = false;
     $('#page-info').textContent = '';
   }
@@ -716,7 +759,7 @@ async function renderPage(opened = false) {
   try {
     await progressWrite;
   } catch (error) {
-    $('#reader-error').textContent = `Não foi possível salvar o progresso. ${error.message || ''}`;
+    $('#reader-error').textContent = t('Não foi possível salvar o progresso. {error}', { error: error.message || '' });
     $('#reader-error').hidden = false;
   }
 }
@@ -742,7 +785,6 @@ function goHome() {
   Promise.allSettled([progressWrite, sessionWrite]).then(refresh);
 }
 
-$('#select-folder').addEventListener('click', chooseFolder);
 document.addEventListener('click', (event) => {
   if (!event.target.closest('.book-menu')) document.querySelectorAll('.book-menu[open]').forEach((menu) => { menu.open = false; });
   if (!event.target.closest('.book-context-menu')) closeContextMenu();
@@ -782,6 +824,56 @@ $('#add-category').addEventListener('click', () => {
   $('#new-category-dialog').showModal();
 });
 $('#shelf-add-category').addEventListener('click', () => $('#add-category').click());
+document.querySelectorAll('.settings-tab').forEach((button, index, tabs) => {
+  button.addEventListener('click', () => selectSettingsTab(button.id.slice(4)));
+  button.addEventListener('keydown', (event) => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (index + (event.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length;
+    const next = tabs[nextIndex];
+    selectSettingsTab(next.id.slice(4));
+    next.focus();
+  });
+});
+async function updatePreference(key, value, input) {
+  input.disabled = true;
+  $('#settings-error').hidden = true;
+  try {
+    preferences = await window.library.updatePreferences({ [key]: value });
+    if (key === 'language') applyLanguage(preferences.language);
+    if (key === 'theme') document.documentElement.dataset.theme = preferences.theme;
+  } catch (error) {
+    const previous = document.querySelector(`input[name="${input.name}"][value="${preferences[key]}"]`);
+    if (previous) previous.checked = true;
+    $('#settings-error').textContent = error.message || t('Não foi possível salvar as configurações.');
+    $('#settings-error').hidden = false;
+  } finally { input.disabled = false; }
+}
+document.querySelectorAll('input[name="app-language"], input[name="startup-mode"], input[name="app-theme"]').forEach((input) => {
+  input.addEventListener('change', () => {
+    const key = { 'app-language': 'language', 'startup-mode': 'startupMode', 'app-theme': 'theme' }[input.name];
+    updatePreference(key, input.value, input);
+  });
+});
+$('#settings-change-folder').addEventListener('click', async () => {
+  const button = $('#settings-change-folder');
+  button.disabled = true;
+  try {
+    const data = await window.library.chooseFolder();
+    if (data.folder !== library.folder) {
+      previewCache.clear();
+      if (!$('#reader-view').hidden || !$('#detail-view').hidden) goHome();
+    }
+    renderLibrary(data);
+    $('#settings-folder-path').textContent = data.folder || t('Nenhuma pasta selecionada');
+    $('#settings-error').hidden = !data.error;
+    $('#settings-error').textContent = data.error || '';
+  } catch (error) {
+    $('#settings-error').textContent = error.message || t('Não foi possível alterar a pasta.');
+    $('#settings-error').hidden = false;
+  } finally { button.disabled = false; }
+});
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => closeDialog(document.getElementById(button.dataset.close))));
 $('#new-category-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -823,4 +915,14 @@ $('#move-form').addEventListener('submit', async (event) => {
     $('#move-error').hidden = false;
   } finally { button.disabled = false; }
 });
-refresh();
+async function initialize() {
+  try {
+    preferences = await window.library.getPreferences();
+    document.documentElement.dataset.theme = preferences.theme;
+    applyLanguage(preferences.language);
+  } catch (error) {
+    showError(error);
+  }
+  await refresh();
+}
+initialize();

@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('library', {
+  onOpenSettings: (callback) => ipcRenderer.on('app:open-settings', () => callback()),
+  getPreferences: () => ipcRenderer.invoke('settings:get'),
+  updatePreferences: (changes) => ipcRenderer.invoke('settings:update', changes),
   list: () => ipcRenderer.invoke('library:list'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   readBook: (id) => ipcRenderer.invoke('book:read', id),

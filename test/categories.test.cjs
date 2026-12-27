@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeApp() {
+function makeApp(locale = 'pt-BR') {
   const handlers = {};
   const files = new Map();
   const mockFs = {
@@ -13,7 +13,7 @@ function makeApp() {
     readdir: async () => [{ name: 'Livro.pdf', isFile: () => true }]
   };
   const electron = {
-    app: { getPath: () => 'app-data', whenReady: () => new Promise(() => {}), on: () => {} },
+    app: { getPath: () => 'app-data', getLocale: () => locale, whenReady: () => new Promise(() => {}), on: () => {} },
     BrowserWindow: class {},
     dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['books'] }) },
     ipcMain: { handle: (name, handler) => { handlers[name] = handler; } }
@@ -45,6 +45,25 @@ test('categorias são criadas, associadas e persistidas sem alterar os PDFs', as
   const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
   assert.deepEqual(saved.bookCategories[book.id], [ids[1]]);
   assert.equal(files.size, 1);
+});
+
+test('configurações de idioma, tema e modo de abertura são persistidas com validação', async () => {
+  const { handlers, files } = makeApp();
+  const invoke = (name, ...args) => handlers[name]({}, ...args);
+  assert.deepEqual(JSON.parse(JSON.stringify(await invoke('settings:get'))), { language: 'pt', startupMode: 'fullscreen', theme: 'light' });
+  const updated = await invoke('settings:update', { language: 'en', startupMode: 'window', theme: 'dark' });
+  assert.deepEqual(JSON.parse(JSON.stringify(updated)), { language: 'en', startupMode: 'window', theme: 'dark' });
+  await assert.rejects(invoke('settings:update', { startupMode: 'invalid' }), /Modo de exibição inválido/);
+  await assert.rejects(invoke('settings:update', { theme: 'invalid' }), /Tema inválido/);
+  const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
+  assert.equal(saved.language, 'en');
+  assert.equal(saved.startupMode, 'window');
+  assert.equal(saved.theme, 'dark');
+});
+
+test('idioma inicial usa inglês quando o sistema não está em português', async () => {
+  const { handlers } = makeApp('es-ES');
+  assert.equal((await handlers['settings:get']()).language, 'en');
 });
 
 test('histórico de sessões é salvo e retornado para o livro', async () => {

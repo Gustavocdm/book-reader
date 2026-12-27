@@ -70,6 +70,31 @@
 dialog .category-option { display: flex; align-items: center; gap: 10px; padding: 10px; margin: 0; border-bottom: 1px solid #edf0eb; font-size: 13px; cursor: pointer; }
 dialog .category-option input { width: auto; margin: 0; accent-color: #758b6d; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.settings-section { margin-top: 18px; }
+.settings-section strong { font-size: 14px; }
+.settings-folder-label { color: #9ca69a; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+.settings-folder-path { margin: 8px 0 17px; padding: 12px; border-radius: 6px; background: #f4f6f2; color: #586751; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.settings-section .form-error { margin-top: 12px; }
+.heading-row h1 .heading-text { color: inherit; }
+.eyebrow span[data-i18n] { width: auto; height: auto; background: transparent; white-space: nowrap; }
+.settings-dialog { width: min(880px, 92vw); height: min(650px, 90vh); max-height: 90vh; overflow-y: auto; }
+.settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 30px; min-height: calc(100% - 95px); margin-top: 22px; }
+.settings-tabs { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding-right: 14px; border-right: 1px solid #e5e9e2; }
+.settings-tab { width: 100%; padding: 12px 13px; border: 0; border-left: 3px solid transparent; border-radius: 0 6px 6px 0; background: transparent; color: #8c9889; font-size: 12px; font-weight: 600; text-align: left; }
+.settings-tab:hover, .settings-tab[aria-selected="true"] { color: #566e50; }
+.settings-tab[aria-selected="true"] { border-left-color: #758b6d; background: #eef2eb; }
+.settings-panels { min-width: 0; }
+.settings-panel { padding-top: 0; }
+.settings-panel p { margin: 6px 0 18px; }
+.settings-choice { display: flex; align-items: center; gap: 12px; margin: 8px 0; padding: 12px; border: 1px solid #e5e9e2; border-radius: 7px; color: #52624d; font-size: 13px; font-weight: 500; cursor: pointer; }
+.settings-choice:has(input:checked) { border-color: #9caf96; background: #f1f5ef; }
+.settings-choice input { flex: 0 0 auto; width: auto; margin: 0; accent-color: #758b6d; }
+.settings-panel .settings-hint { margin: 9px 0 26px; font-size: 11px; }
+@media (max-width: 560px) {
+  .settings-layout { grid-template-columns: 115px minmax(0, 1fr); gap: 12px; }
+  .settings-tabs { padding-right: 7px; }
+  .settings-tab { padding: 10px 7px; }
+}
 .sidebar { width: var(--sidebar-width, 242px); max-width: calc(40vw - 8px); }
 .sidebar-resizer { position: relative; z-index: 3; flex: 0 0 8px; width: 8px; cursor: col-resize; touch-action: none; background: #fff; }
 .sidebar-resizer::after { content: ''; position: absolute; top: 50%; left: 3px; width: 2px; height: 40px; border-radius: 2px; background: #c9d2c5; transform: translateY(-50%); opacity: 0; transition: opacity .15s; }
