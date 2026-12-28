@@ -11,16 +11,32 @@
   <link rel="stylesheet" href="details.css">
   <link rel="stylesheet" href="dark.css">
   <link rel="stylesheet" href="audiobook.css">
+  <link rel="stylesheet" href="notes.css">
+  <link rel="stylesheet" href="book-sidebar.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="brand"><div class="brand-icon">e.</div><span>entrelinhas</span></div>
-      <div class="nav-label">MENU</div>
-      <button class="nav-item active" id="home-button"><span>▦</span> <span data-i18n="Minha biblioteca">Minha biblioteca</span></button>
-      <div class="category-heading"><span data-i18n="CATEGORIAS">CATEGORIAS</span><button id="add-category" class="category-add" aria-label="Criar categoria" data-i18n-aria-label="Criar categoria" title="Criar categoria" data-i18n-title="Criar categoria">＋</button></div>
-      <div id="sidebar-categories" class="sidebar-categories"></div>
-      <div class="sidebar-bottom"><div class="folder-label" data-i18n="SUA PASTA">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; <span data-i18n="Alterar pasta">Alterar pasta</span></button></div>
+      <div id="library-sidebar-content" class="library-sidebar-content">
+        <div class="nav-label" data-i18n="MENU">MENU</div>
+        <button class="nav-item active" id="home-button"><span>▦</span> <span data-i18n="Minha biblioteca">Minha biblioteca</span></button>
+        <div class="category-heading"><span data-i18n="CATEGORIAS">CATEGORIAS</span><button id="add-category" class="category-add" aria-label="Criar categoria" data-i18n-aria-label="Criar categoria" title="Criar categoria" data-i18n-title="Criar categoria">＋</button></div>
+        <div id="sidebar-categories" class="sidebar-categories"></div>
+        <div class="sidebar-bottom"><div class="folder-label" data-i18n="SUA PASTA">SUA PASTA</div><p id="folder-path">Nenhuma pasta selecionada</p><button id="change-folder" class="folder-button">↗ &nbsp; <span data-i18n="Alterar pasta">Alterar pasta</span></button></div>
+      </div>
+      <div id="book-sidebar-content" class="book-sidebar-content" hidden>
+        <button id="book-sidebar-back" class="book-sidebar-back" type="button">← <span data-i18n="Minha biblioteca">Minha biblioteca</span></button>
+        <div class="book-sidebar-label" data-i18n="LENDO AGORA">LENDO AGORA</div>
+        <div class="book-sidebar-identity"><div id="book-sidebar-cover" class="book-sidebar-cover"></div><strong id="book-sidebar-title"></strong></div>
+        <div class="book-sidebar-progress"><div class="book-sidebar-progress-heading"><span data-i18n="SEU PROGRESSO">SEU PROGRESSO</span><strong id="book-sidebar-percent">0%</strong></div><div id="book-sidebar-progress-text" class="book-sidebar-progress-text"></div><div id="book-sidebar-progress-bar" class="book-sidebar-progress-bar" role="progressbar" aria-label="Progresso de leitura" data-i18n-aria-label="Progresso de leitura" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div></div>
+        <div class="book-sidebar-label" data-i18n="NESTE LIVRO">NESTE LIVRO</div>
+        <nav class="book-sidebar-nav" aria-label="Neste livro" data-i18n-aria-label="Neste livro"><button id="book-sidebar-page" type="button" class="book-sidebar-link active"><span aria-hidden="true">▤</span><span data-i18n="Página atual">Página atual</span></button><button id="book-sidebar-start" type="button" class="book-sidebar-link"><span aria-hidden="true">⇤</span><span data-i18n="Ir ao início">Ir ao início</span></button></nav>
+        <form id="book-sidebar-jump-form" class="book-sidebar-jump-form"><label for="book-sidebar-jump-page" data-i18n="IR PARA PÁGINA">IR PARA PÁGINA</label><div><input id="book-sidebar-jump-page" type="number" min="1" step="1" required placeholder="Número" data-i18n-placeholder="Número"><button type="submit" data-i18n="Ir">Ir</button></div></form>
+        <div class="book-sidebar-notes-header"><span data-i18n="SUAS NOTAS">SUAS NOTAS</span><span id="book-sidebar-notes-count" class="book-sidebar-notes-count">0</span></div>
+        <div id="book-sidebar-notes" class="book-sidebar-notes" aria-live="polite"></div>
+        <p class="book-sidebar-tip" data-i18n="Selecione um trecho e clique com o botão direito para anotar.">Selecione um trecho e clique com o botão direito para anotar.</p>
+      </div>
     </aside>
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Ajustar largura do menu lateral" data-i18n-aria-label="Ajustar largura do menu lateral" aria-orientation="vertical" tabindex="0"></div>
     <main>
@@ -41,8 +57,10 @@
           <div class="audio-actions"><button id="audio-play" type="button" class="primary" data-i18n="Reproduzir">Reproduzir</button><button id="audio-stop" type="button" class="outline" data-i18n="Parar">Parar</button><span id="audio-status" class="audio-status" role="status" aria-live="polite"></span></div>
           <div class="audio-settings"><label for="audio-voice" data-i18n="Voz">Voz</label><select id="audio-voice"><option value="" data-i18n="Voz padrão do sistema">Voz padrão do sistema</option></select><label for="audio-speed" data-i18n="Velocidade">Velocidade</label><select id="audio-speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
         </div>
-        <div id="reader-scroll" class="reader-scroll"><canvas id="page-canvas"></canvas><p id="reader-error" class="reader-error" hidden></p></div>
+        <div id="reader-scroll" class="reader-scroll" tabindex="-1"><div id="reader-page" class="reader-page" hidden><canvas id="page-canvas"></canvas><div id="page-text-layer" class="textLayer"></div><div id="page-note-markers" class="page-note-markers"></div></div><div id="reader-jump-back" class="reader-jump-back" hidden><button id="reader-jump-back-action" type="button"></button><button id="reader-jump-back-close" type="button" aria-label="Fechar retorno" title="Fechar retorno" data-i18n-aria-label="Fechar retorno" data-i18n-title="Fechar retorno">✕</button></div><p id="reader-error" class="reader-error" hidden></p></div>
       </section>
+      <div id="note-context-menu" class="note-context-menu" hidden><button id="note-context-add" type="button" data-i18n="Adicionar nota">Adicionar nota</button></div>
+      <div id="sidebar-note-context-menu" class="note-context-menu" hidden><button id="sidebar-note-view" type="button" data-i18n="Ver nota">Ver nota</button><button id="sidebar-note-remove" type="button" class="note-menu-danger" data-i18n="Remover nota">Remover nota</button></div>
       <section id="detail-view" hidden>
         <header class="reader-header"><button id="detail-back" class="text-button">← &nbsp; <span data-i18n="Biblioteca">Biblioteca</span></button><strong data-i18n="DETALHES DO LIVRO">DETALHES DO LIVRO</strong><span></span></header>
         <div class="detail-content">
@@ -61,6 +79,10 @@
             <div class="detail-actions"><button id="detail-read" class="primary detail-read"><span data-i18n="Ler livro">Ler livro</span> →</button><button id="detail-audio" class="outline detail-read" data-i18n="Ouvir livro">Ouvir livro</button></div>
           </div>
         </div>
+        <section class="detail-notes" aria-labelledby="detail-notes-title">
+          <h2 id="detail-notes-title" data-i18n="Minhas notas">Minhas notas</h2>
+          <div id="detail-notes-list" class="detail-notes-list"></div>
+        </section>
         <section class="detail-history" aria-labelledby="detail-history-title">
           <h2 id="detail-history-title" data-i18n="Histórico de leitura">Histórico de leitura</h2>
           <p class="detail-history-hint" data-i18n="O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.">O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por sessão.</p>
@@ -73,6 +95,8 @@
   <dialog id="new-category-dialog"><form id="new-category-form"><div class="dialog-top"><h2 data-i18n="Nova categoria">Nova categoria</h2><button type="button" class="icon-button" data-close="new-category-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p data-i18n="Crie uma categoria para organizar sua biblioteca.">Crie uma categoria para organizar sua biblioteca.</p><label for="category-name" data-i18n="Nome da categoria">Nome da categoria</label><input id="category-name" maxlength="60" required placeholder="Ex.: Ficção" data-i18n-placeholder="Ex.: Ficção"><p id="new-category-error" class="form-error" hidden></p><button type="submit" class="primary full" data-i18n="Criar categoria">Criar categoria</button></form></dialog>
   <dialog id="book-category-dialog"><form id="book-category-form"><div class="dialog-top"><h2 data-i18n="Categorias do livro">Categorias do livro</h2><button type="button" class="icon-button" data-close="book-category-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="book-category-description"></p><div id="category-options" class="category-options"></div><p id="book-category-error" class="form-error" hidden></p><button type="submit" class="primary full" data-i18n="Salvar categorias">Salvar categorias</button></form></dialog>
   <dialog id="move-dialog"><form id="move-form"><div class="dialog-top"><h2 data-i18n="Mover livro">Mover livro</h2><button type="button" class="icon-button" data-close="move-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="move-description"></p><p id="move-error" class="form-error" hidden></p><div class="dialog-actions"><button type="button" class="outline" data-close="move-dialog" data-i18n="Cancelar">Cancelar</button><button type="submit" class="primary" data-i18n="Confirmar movimentação">Confirmar movimentação</button></div></form></dialog>
+  <dialog id="note-dialog"><form id="note-form"><div class="dialog-top"><div><div class="eyebrow" data-i18n="ANOTAÇÃO">ANOTAÇÃO</div><h2 data-i18n="Adicionar nota">Adicionar nota</h2></div><button type="button" class="icon-button" data-close="note-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="note-page-label"></p><blockquote id="note-quote" class="note-quote"></blockquote><label for="note-content" data-i18n="Sua nota">Sua nota</label><textarea id="note-content" maxlength="5000" rows="5" required placeholder="Escreva sua anotação..." data-i18n-placeholder="Escreva sua anotação..."></textarea><p id="note-error" class="form-error" hidden></p><button class="primary full" type="submit" data-i18n="Salvar nota">Salvar nota</button></form></dialog>
+  <dialog id="view-note-dialog" aria-labelledby="view-note-title"><div class="dialog-top"><div><div class="eyebrow" data-i18n="ANOTAÇÃO">ANOTAÇÃO</div><h2 id="view-note-title" data-i18n="Minha nota">Minha nota</h2></div><button type="button" class="icon-button" data-close="view-note-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="view-note-page"></p><blockquote id="view-note-quote" class="note-quote"></blockquote><p id="view-note-content" class="view-note-content"></p><p id="view-note-error" class="form-error" hidden></p><div id="view-note-actions" class="view-note-actions"><button id="view-note-remove" type="button" class="note-danger" data-i18n="Remover nota">Remover nota</button><button type="button" class="outline" data-close="view-note-dialog" data-i18n="Fechar">Fechar</button></div><div id="view-note-confirm" class="view-note-confirm" hidden><p data-i18n="Remover esta nota e seu destaque do livro? Esta ação não pode ser desfeita.">Remover esta nota e seu destaque do livro? Esta ação não pode ser desfeita.</p><div class="view-note-actions"><button id="view-note-cancel-remove" type="button" class="outline" data-i18n="Cancelar">Cancelar</button><button id="view-note-confirm-remove" type="button" class="note-danger" data-i18n="Remover definitivamente">Remover definitivamente</button></div></div></dialog>
   <dialog id="settings-dialog" class="settings-dialog"><div class="dialog-top"><div><div class="eyebrow" data-i18n="PREFERÊNCIAS">PREFERÊNCIAS</div><h2 data-i18n="Configurações">Configurações</h2></div><button type="button" class="icon-button" data-close="settings-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div>
     <div class="settings-layout"><div class="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Configurações" data-i18n-aria-label="Configurações">
       <button id="tab-library" class="settings-tab" type="button" role="tab" aria-controls="panel-library" aria-selected="true" data-i18n="Biblioteca">Biblioteca</button>

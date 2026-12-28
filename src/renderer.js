@@ -2,6 +2,8 @@ import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import { toggleCategory, selectSidebarCategory, filterBooks } from './category-filter.mjs';
 import { translate } from './translations.mjs';
 import { findNarratablePage } from './audiobook.mjs';
+import { resolveNoteAnchor } from './note-anchors.mjs';
+import { createJumpHistory } from './jump-navigation.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -36,6 +38,14 @@ let audioState = 'stopped';
 let audioToken = 0;
 let audioFoundText = false;
 let audioStatusKey = 'Pronto para ouvir.';
+let textLayerTask = null;
+let pendingNote = null;
+let sidebarNotesVersion = 0;
+let currentNotes = [];
+let hoveredNotePin = null;
+let viewedNote = null;
+let sidebarNoteMenuSelection = null;
+const jumpHistory = createJumpHistory();
 
 function updateAudioUi() {
   const supported = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
@@ -69,6 +79,11 @@ function applyLanguage(value) {
   renderLibrary(library);
   refreshVoices();
   updateAudioUi();
+  if (currentBook && !$('#reader-view').hidden) {
+    updateBookSidebarProgress();
+    loadBookSidebarNotes(currentBook.id);
+    updateJumpBackUi();
+  }
 }
 
 function closeDialog(dialog) {
@@ -622,6 +637,269 @@ function renderBookDetails(book) {
     }).catch(() => {});
   }
   renderReadingHistory(book.id, version);
+  renderBookNotes(book.id, version);
+}
+
+function updateBookSidebarProgress() {
+  if (!pdf || !currentBook) return;
+  const percent = Math.round(pageNumber / pdf.numPages * 100);
+  $('#book-sidebar-percent').textContent = `${percent}%`;
+  $('#book-sidebar-progress-text').textContent = t('Página {page} de {total}', { page: pageNumber, total: pdf.numPages });
+  $('#book-sidebar-progress-bar').firstElementChild.style.width = `${percent}%`;
+  $('#book-sidebar-progress-bar').setAttribute('aria-valuenow', String(percent));
+  for (const button of $('#book-sidebar-notes').querySelectorAll('.book-sidebar-note')) {
+    const onPage = Number(button.dataset.page) === pageNumber;
+    button.classList.toggle('on-page', onPage);
+    if (onPage) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function updateJumpBackUi() {
+  const previous = jumpHistory.previousPage;
+  $('#reader-jump-back').hidden = previous === null;
+  if (previous !== null) $('#reader-jump-back-action').textContent = t('Voltar à página {page}', { page: previous });
+}
+
+function clearJumpBack() {
+  jumpHistory.clear();
+  updateJumpBackUi();
+}
+
+function showBookSidebar(book, version) {
+  hideSidebarNoteMenu();
+  currentNotes = [];
+  $('#page-note-markers').replaceChildren();
+  sidebar.classList.add('reading-book');
+  $('#library-sidebar-content').hidden = true;
+  $('#book-sidebar-content').hidden = false;
+  $('#book-sidebar-title').textContent = book.name;
+  $('#book-sidebar-title').title = book.name;
+  $('#book-sidebar-percent').textContent = '0%';
+  $('#book-sidebar-progress-text').textContent = t('Carregando...');
+  $('#book-sidebar-progress-bar').firstElementChild.style.width = '0%';
+  $('#book-sidebar-progress-bar').setAttribute('aria-valuenow', '0');
+  $('#book-sidebar-notes-count').textContent = '0';
+  $('#book-sidebar-notes').textContent = t('Carregando notas...');
+  $('#book-sidebar-jump-page').value = '';
+  $('#book-sidebar-jump-page').removeAttribute('max');
+  $('#book-sidebar-jump-page').disabled = true;
+  $('#book-sidebar-jump-form button').disabled = true;
+  clearJumpBack();
+  const cover = $('#book-sidebar-cover');
+  cover.textContent = 'e.';
+  const setCover = (src) => {
+    if (version !== renderVersion || $('#reader-view').hidden) return;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = src;
+    img.onerror = () => img.remove();
+    cover.append(img);
+  };
+  if (book.cover) setCover(`${book.cover}?v=${Date.now()}`);
+  else getPreview(book).then((preview) => setCover(preview.image)).catch(() => {});
+}
+
+function showLibrarySidebar() {
+  hideSidebarNoteMenu();
+  ++sidebarNotesVersion;
+  currentNotes = [];
+  $('#page-note-markers').replaceChildren();
+  sidebar.classList.remove('reading-book');
+  $('#book-sidebar-content').hidden = true;
+  $('#library-sidebar-content').hidden = false;
+}
+
+async function loadBookSidebarNotes(bookId) {
+  const version = ++sidebarNotesVersion;
+  const container = $('#book-sidebar-notes');
+  container.textContent = t('Carregando notas...');
+  try {
+    const notes = await window.library.listNotes(bookId);
+    if (version !== sidebarNotesVersion || currentBook?.id !== bookId || $('#reader-view').hidden) return;
+    currentNotes = notes;
+    container.replaceChildren();
+    $('#book-sidebar-notes-count').textContent = String(notes.length);
+    if (!notes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'book-sidebar-empty';
+      empty.textContent = t('Nenhuma nota neste livro ainda.');
+      container.append(empty);
+      renderNoteMarkers();
+      return;
+    }
+    for (const note of notes) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'book-sidebar-note';
+      button.dataset.page = String(note.page);
+      button.dataset.noteId = note.id;
+      const page = document.createElement('span');
+      page.className = 'book-sidebar-note-page';
+      page.textContent = t('Página {page}', { page: note.page });
+      const quote = document.createElement('span');
+      quote.className = 'book-sidebar-note-quote';
+      quote.textContent = `“${note.quote}”`;
+      const content = document.createElement('span');
+      content.className = 'book-sidebar-note-content';
+      content.textContent = note.content;
+      button.append(page, quote, content);
+      button.setAttribute('aria-label', `${page.textContent}: ${note.quote}`);
+      button.addEventListener('click', async () => {
+        if (!pdf || currentBook?.id !== bookId || $('#reader-view').hidden) return;
+        if (pageNumber !== note.page && !await jumpToPage(note.page)) return;
+        const pin = Array.from($('#page-note-markers').querySelectorAll('.page-note-pin'))
+          .find((item) => item.dataset.noteId === note.id);
+        pin?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        pin?.focus({ preventScroll: true });
+      });
+      button.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        hideSidebarNoteMenu();
+        sidebarNoteMenuSelection = { bookId, note };
+        const menu = $('#sidebar-note-context-menu');
+        menu.hidden = false;
+        const bounds = button.getBoundingClientRect();
+        const x = event.clientX || bounds.left + 12;
+        const y = event.clientY || bounds.top + 12;
+        menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
+        menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+        $('#sidebar-note-view').focus();
+      });
+      container.append(button);
+    }
+    updateBookSidebarProgress();
+    renderNoteMarkers();
+  } catch (error) {
+    if (version === sidebarNotesVersion && currentBook?.id === bookId) {
+      container.textContent = t('Não foi possível carregar as notas. {error}', { error: error.message || '' });
+    }
+  }
+}
+
+function rangeForTextOffsets(layer, start, end) {
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let node;
+  let position = 0;
+  let startPoint = null;
+  let endPoint = null;
+  while ((node = walker.nextNode())) {
+    const limit = position + node.length;
+    if (!startPoint && start <= limit) startPoint = [node, Math.max(0, start - position)];
+    if (end <= limit) { endPoint = [node, Math.max(0, end - position)]; break; }
+    position = limit;
+  }
+  if (!startPoint || !endPoint) return null;
+  const range = document.createRange();
+  range.setStart(...startPoint);
+  range.setEnd(...endPoint);
+  return range;
+}
+
+function renderNoteMarkers() {
+  const markers = $('#page-note-markers');
+  hoveredNotePin = null;
+  markers.replaceChildren();
+  const wrapper = $('#reader-page');
+  if (wrapper.hidden || !pdf || !currentNotes.length) return;
+  const layer = $('#page-text-layer');
+  const text = layer.textContent;
+  const bounds = wrapper.getBoundingClientRect();
+  let unlocated = 0;
+  for (const note of currentNotes.filter((item) => item.page === pageNumber)) {
+    const anchor = resolveNoteAnchor(text, note);
+    const range = anchor ? rangeForTextOffsets(layer, anchor.start, anchor.end) : null;
+    const rects = range ? Array.from(range.getClientRects()).filter((rect) => rect.width > 1 && rect.height > 1) : [];
+    for (const rect of rects) {
+      const highlight = document.createElement('div');
+      highlight.className = 'page-note-highlight';
+      highlight.dataset.noteId = note.id;
+      highlight.style.left = `${rect.left - bounds.left}px`;
+      highlight.style.top = `${rect.top - bounds.top}px`;
+      highlight.style.width = `${rect.width}px`;
+      highlight.style.height = `${rect.height}px`;
+      markers.append(highlight);
+    }
+    const last = rects.at(-1);
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'page-note-pin';
+    pin.dataset.noteId = note.id;
+    pin.textContent = '✎';
+    const afterText = last ? last.right - bounds.left + 2 : wrapper.clientWidth - 29;
+    const fitsBeside = afterText <= wrapper.clientWidth - 25;
+    pin.style.left = `${fitsBeside ? afterText : wrapper.clientWidth - 29}px`;
+    const top = last ? (fitsBeside ? last.top : last.bottom + 2) - bounds.top : 20 + unlocated++ * 31;
+    pin.style.top = `${Math.max(0, Math.min(wrapper.clientHeight - 25, top))}px`;
+    pin.title = `${t('Página {page}', { page: note.page })}: ${note.content}`;
+    pin.setAttribute('aria-label', pin.title);
+    pin.addEventListener('click', () => openNoteViewer(note, currentBook.id));
+    markers.append(pin);
+  }
+}
+
+$('#reader-page').addEventListener('pointermove', (event) => {
+  const markers = $('#page-note-markers');
+  const highlight = Array.from(markers.querySelectorAll('.page-note-highlight')).find((item) => {
+    const rect = item.getBoundingClientRect();
+    return event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom;
+  });
+  const pin = highlight
+    ? Array.from(markers.querySelectorAll('.page-note-pin')).find((item) => item.dataset.noteId === highlight.dataset.noteId)
+    : hoveredNotePin;
+  const pinRect = pin?.getBoundingClientRect();
+  const nearPin = pinRect && event.clientX >= pinRect.left - 8 && event.clientX <= pinRect.right &&
+    event.clientY >= pinRect.top - 8 && event.clientY <= pinRect.bottom + 8;
+  const next = highlight || nearPin ? pin : null;
+  if (hoveredNotePin !== next) {
+    hoveredNotePin?.classList.remove('is-visible');
+    hoveredNotePin = next;
+    hoveredNotePin?.classList.add('is-visible');
+  }
+});
+$('#reader-page').addEventListener('pointerleave', () => {
+  hoveredNotePin?.classList.remove('is-visible');
+  hoveredNotePin = null;
+});
+
+async function renderBookNotes(bookId, version) {
+  const container = $('#detail-notes-list');
+  container.textContent = t('Carregando notas...');
+  try {
+    const notes = await window.library.listNotes(bookId);
+    if (version !== detailVersion || $('#detail-view').hidden) return;
+    container.replaceChildren();
+    if (!notes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'detail-note-empty';
+      empty.textContent = t('Selecione um trecho no leitor e clique com o botão direito para adicionar uma nota.');
+      container.append(empty);
+      return;
+    }
+    for (const note of notes) {
+      const card = document.createElement('article');
+      card.className = 'detail-note';
+      const meta = document.createElement('div');
+      meta.className = 'detail-note-meta';
+      meta.textContent = `${t('Página {page}', { page: note.page })} · ${new Date(note.createdAt).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })}`;
+      const quote = document.createElement('blockquote');
+      quote.className = 'detail-note-quote';
+      quote.textContent = note.quote;
+      const content = document.createElement('p');
+      content.className = 'detail-note-text';
+      content.textContent = note.content;
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'detail-note-view';
+      view.textContent = t('Ver nota');
+      view.addEventListener('click', () => openNoteViewer(note, bookId));
+      card.append(meta, quote, content, view);
+      container.append(card);
+    }
+  } catch (error) {
+    if (version === detailVersion) container.textContent = t('Não foi possível carregar as notas. {error}', { error: error.message || '' });
+  }
 }
 
 function formatDuration(milliseconds) {
@@ -784,6 +1062,7 @@ async function narratePage(token, fromPage = pageNumber) {
     if (result) {
       if (result.number !== pageNumber) {
         rendering = true;
+        clearJumpBack();
         pageNumber = result.number;
         try { await renderPage(); } finally { rendering = false; }
         if (token !== audioToken || current !== pdf) return;
@@ -826,6 +1105,11 @@ function playNarration() {
 
 async function openBook(book, asAudiobook = false) {
   const version = ++renderVersion;
+  hideNoteMenu();
+  pendingNote = null;
+  if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
+  $('#page-text-layer').replaceChildren();
+  $('#reader-page').hidden = true;
   stopNarration('Pronto para ouvir.');
   $('#audio-panel').hidden = true;
   $('#audio-toggle').setAttribute('aria-expanded', 'false');
@@ -834,6 +1118,7 @@ async function openBook(book, asAudiobook = false) {
   $('#library-view').hidden = true;
   $('#detail-view').hidden = true;
   $('#reader-view').hidden = false;
+  showBookSidebar(book, version);
   $('#reader-title').textContent = book.name;
   $('#reader-error').hidden = true;
   $('#page-canvas').hidden = true;
@@ -845,8 +1130,13 @@ async function openBook(book, asAudiobook = false) {
     if (version !== renderVersion) { await loaded.destroy(); return; }
     pdf = loaded;
     currentBook = book;
+    $('#book-sidebar-jump-page').max = String(pdf.numPages);
+    $('#book-sidebar-jump-page').disabled = false;
+    $('#book-sidebar-jump-form button').disabled = false;
     pageNumber = Math.min(book.progress?.page || 1, pdf.numPages);
     await renderPage(true);
+    if (version !== renderVersion) return;
+    loadBookSidebarNotes(book.id);
     updateAudioUi();
     if (asAudiobook && version === renderVersion) {
       $('#audio-panel').hidden = false;
@@ -857,6 +1147,7 @@ async function openBook(book, asAudiobook = false) {
     if (version !== renderVersion) return;
     $('#reader-error').textContent = t('Não foi possível abrir este PDF. {error}', { error: error.message || '' });
     $('#reader-error').hidden = false;
+    $('#book-sidebar-notes').textContent = t('Não foi possível carregar as notas. {error}', { error: error.message || '' });
     $('#page-info').textContent = '';
   }
 }
@@ -864,16 +1155,41 @@ async function openBook(book, asAudiobook = false) {
 async function renderPage(opened = false) {
   if (!pdf) return;
   const current = pdf;
-  const page = await current.getPage(pageNumber);
-  if (current !== pdf) return;
+  const targetPage = pageNumber;
+  const page = await current.getPage(targetPage);
+  if (current !== pdf || targetPage !== pageNumber) return;
   const viewport = page.getViewport({ scale: 1.5 });
   const canvas = $('#page-canvas');
+  const layer = $('#page-text-layer');
+  const wrapper = $('#reader-page');
+  hideNoteMenu();
+  hideSidebarNoteMenu();
+  if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
+  layer.replaceChildren();
+  wrapper.hidden = true;
+  wrapper.style.width = `${viewport.width}px`;
+  wrapper.style.height = `${viewport.height}px`;
+  wrapper.style.setProperty('--scale-factor', String(viewport.scale));
   canvas.width = viewport.width;
   canvas.height = viewport.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  if (current !== pdf) return;
+  if (current !== pdf || targetPage !== pageNumber) return;
+  try {
+    const content = await page.getTextContent();
+    if (current !== pdf || targetPage !== pageNumber) return;
+    const task = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport });
+    textLayerTask = task;
+    await task.render();
+  } catch (error) {
+    if (error.name !== 'AbortException') console.error('Não foi possível selecionar o texto do PDF:', error);
+  }
+  if (current !== pdf || targetPage !== pageNumber) return;
+  textLayerTask = null;
+  wrapper.hidden = false;
+  renderNoteMarkers();
   canvas.hidden = false;
   $('#page-info').textContent = `${pageNumber} / ${pdf.numPages}`;
+  updateBookSidebarProgress();
   $('#previous').disabled = pageNumber <= 1;
   $('#next').disabled = pageNumber >= pdf.numPages;
   $('#reader-scroll').scrollTop = 0;
@@ -890,8 +1206,9 @@ async function renderPage(opened = false) {
 }
 
 let rendering = false;
-async function turnPage(direction, manual = true) {
+async function turnPage(direction, manual = true, asJump = false) {
   if (!pdf || rendering || pageNumber + direction < 1 || pageNumber + direction > pdf.numPages) return false;
+  if (!asJump) clearJumpBack();
   const resumeAudio = manual && (audioState === 'playing' || audioState === 'loading');
   if (manual && audioState !== 'stopped') stopNarration('Pronto para ouvir.');
   rendering = true;
@@ -906,8 +1223,29 @@ async function turnPage(direction, manual = true) {
   } finally { rendering = false; }
 }
 
+async function jumpToPage(target) {
+  if (!pdf || rendering || !Number.isSafeInteger(target) || target < 1 || target > pdf.numPages) return false;
+  if (target === pageNumber) {
+    $('#reader-scroll').scrollTop = 0;
+    return true;
+  }
+  const origin = pageNumber;
+  if (!await turnPage(target - origin, true, true)) return false;
+  if (pdf && currentBook && !$('#reader-view').hidden && pageNumber === target) {
+    jumpHistory.record(origin, target);
+    updateJumpBackUi();
+  }
+  return true;
+}
+
 function goHome() {
   ++renderVersion;
+  clearJumpBack();
+  hideNoteMenu();
+  pendingNote = null;
+  if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
+  $('#page-text-layer').replaceChildren();
+  $('#reader-page').hidden = true;
   stopNarration('Pronto para ouvir.');
   $('#audio-panel').hidden = true;
   $('#audio-toggle').setAttribute('aria-expanded', 'false');
@@ -915,6 +1253,7 @@ function goHome() {
   ++detailVersion;
   detailBookId = null;
   $('#reader-view').hidden = true;
+  showLibrarySidebar();
   $('#detail-view').hidden = true;
   $('#library-view').hidden = false;
   if (pdf) { pdf.destroy(); pdf = null; }
@@ -922,19 +1261,165 @@ function goHome() {
   Promise.allSettled([progressWrite, sessionWrite]).then(refresh);
 }
 
+function hideNoteMenu() {
+  $('#note-context-menu').hidden = true;
+}
+
+function hideSidebarNoteMenu() {
+  $('#sidebar-note-context-menu').hidden = true;
+  sidebarNoteMenuSelection = null;
+}
+
+function showNoteRemovalConfirmation() {
+  $('#view-note-actions').hidden = true;
+  $('#view-note-confirm').hidden = false;
+  $('#view-note-confirm-remove').focus();
+}
+
+function openNoteViewer(note, bookId, confirmRemoval = false) {
+  hideSidebarNoteMenu();
+  if ($('#view-note-dialog').open) return;
+  viewedNote = { bookId, id: note.id };
+  $('#view-note-page').textContent = t('Página {page}', { page: note.page });
+  $('#view-note-quote').textContent = note.quote;
+  $('#view-note-content').textContent = note.content;
+  $('#view-note-error').hidden = true;
+  $('#view-note-actions').hidden = false;
+  $('#view-note-confirm').hidden = true;
+  $('#view-note-dialog').showModal();
+  if (confirmRemoval) showNoteRemovalConfirmation();
+  syncSessionActivity();
+}
+
+$('#sidebar-note-view').addEventListener('click', () => {
+  const selected = sidebarNoteMenuSelection;
+  if (selected) openNoteViewer(selected.note, selected.bookId);
+});
+$('#sidebar-note-remove').addEventListener('click', () => {
+  const selected = sidebarNoteMenuSelection;
+  if (selected) openNoteViewer(selected.note, selected.bookId, true);
+});
+$('#view-note-remove').addEventListener('click', showNoteRemovalConfirmation);
+$('#view-note-cancel-remove').addEventListener('click', () => {
+  $('#view-note-confirm').hidden = true;
+  $('#view-note-actions').hidden = false;
+  $('#view-note-remove').focus();
+});
+$('#view-note-dialog').addEventListener('close', () => { viewedNote = null; });
+$('#view-note-confirm-remove').addEventListener('click', async () => {
+  if (!viewedNote) return;
+  const button = $('#view-note-confirm-remove');
+  button.disabled = true;
+  $('#view-note-error').hidden = true;
+  const { bookId, id } = viewedNote;
+  try {
+    await window.library.removeNote(bookId, id);
+    closeDialog($('#view-note-dialog'));
+    if (currentBook?.id === bookId && !$('#reader-view').hidden) loadBookSidebarNotes(bookId);
+    if (detailBookId === bookId && !$('#detail-view').hidden) renderBookNotes(bookId, detailVersion);
+  } catch (error) {
+    $('#view-note-error').textContent = error.message || t('Não foi possível remover a nota.');
+    $('#view-note-error').hidden = false;
+  } finally { button.disabled = false; }
+});
+
+$('#page-text-layer').addEventListener('contextmenu', (event) => {
+  hideNoteMenu();
+  pendingNote = null;
+  if (!currentBook || !pdf || $('#reader-view').hidden) return;
+  const selection = window.getSelection();
+  const layer = $('#page-text-layer');
+  if (!selection || selection.isCollapsed || !layer.contains(selection.anchorNode) || !layer.contains(selection.focusNode)) return;
+  const quote = selection.toString().trim();
+  if (!quote || quote.length > 2000) return;
+  const range = selection.getRangeAt(0);
+  const onSelection = Array.from(range.getClientRects()).some((rect) =>
+    event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom);
+  if (!onSelection) return;
+  event.preventDefault();
+  const prefix = document.createRange();
+  prefix.selectNodeContents(layer);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const beforeEnd = document.createRange();
+  beforeEnd.selectNodeContents(layer);
+  beforeEnd.setEnd(range.endContainer, range.endOffset);
+  pendingNote = {
+    bookId: currentBook.id, page: pageNumber, quote,
+    anchor: { start: prefix.cloneContents().textContent.length, end: beforeEnd.cloneContents().textContent.length }
+  };
+  const menu = $('#note-context-menu');
+  menu.hidden = false;
+  menu.style.left = `${Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+  $('#note-context-add').focus();
+});
+$('#note-context-add').addEventListener('click', () => {
+  hideNoteMenu();
+  if (!pendingNote) return;
+  $('#note-quote').textContent = pendingNote.quote;
+  $('#note-page-label').textContent = t('Página {page}', { page: pendingNote.page });
+  $('#note-content').value = '';
+  $('#note-error').hidden = true;
+  $('#note-dialog').showModal();
+  $('#note-content').focus();
+  syncSessionActivity();
+});
+$('#note-dialog').addEventListener('close', () => { pendingNote = null; });
+$('#note-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pendingNote) return;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const { bookId, page, quote, anchor } = pendingNote;
+    await window.library.addNote(bookId, page, quote, $('#note-content').value, anchor);
+    closeDialog($('#note-dialog'));
+    if (currentBook?.id === bookId && !$('#reader-view').hidden) loadBookSidebarNotes(bookId);
+  } catch (error) {
+    $('#note-error').textContent = error.message || t('Não foi possível salvar a nota.');
+    $('#note-error').hidden = false;
+  } finally { button.disabled = false; }
+});
+
 document.addEventListener('click', (event) => {
   if (!event.target.closest('.book-menu')) document.querySelectorAll('.book-menu[open]').forEach((menu) => { menu.open = false; });
   if (!event.target.closest('.book-context-menu')) closeContextMenu();
+  if (!event.target.closest('#note-context-menu')) hideNoteMenu();
+  if (!event.target.closest('#sidebar-note-context-menu')) hideSidebarNoteMenu();
 });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeContextMenu(); });
-window.addEventListener('resize', closeContextMenu);
-window.addEventListener('scroll', closeContextMenu, true);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); }
+});
+window.addEventListener('resize', () => { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); });
+window.addEventListener('scroll', () => { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); }, true);
 $('#empty-button').addEventListener('click', chooseFolder);
 $('#change-folder').addEventListener('click', chooseFolder);
 $('#refresh').addEventListener('click', () => { previewCache.clear(); refresh(); });
 $('#search').addEventListener('input', () => renderLibrary(library));
 $('#back').addEventListener('click', goHome);
 $('#detail-back').addEventListener('click', goHome);
+$('#book-sidebar-back').addEventListener('click', goHome);
+$('#book-sidebar-page').addEventListener('click', () => $('#reader-scroll').focus({ preventScroll: true }));
+$('#book-sidebar-start').addEventListener('click', () => {
+  if (!pdf) return;
+  jumpToPage(1);
+});
+$('#book-sidebar-jump-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = $('#book-sidebar-jump-page');
+  const target = Number(input.value);
+  if (!pdf || !Number.isSafeInteger(target) || target < 1 || target > pdf.numPages) {
+    input.focus();
+    input.reportValidity();
+    return;
+  }
+  if (await jumpToPage(target)) input.value = '';
+});
+$('#reader-jump-back-action').addEventListener('click', async () => {
+  const previous = jumpHistory.previousPage;
+  if (previous !== null) await turnPage(previous - pageNumber);
+});
+$('#reader-jump-back-close').addEventListener('click', clearJumpBack);
 $('#detail-read').addEventListener('click', () => {
   const book = library.books.find((item) => item.id === detailBookId);
   if (book) openBook(book);

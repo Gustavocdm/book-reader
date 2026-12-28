@@ -19,6 +19,12 @@ Na primeira execução, selecione uma pasta contendo PDFs. A biblioteca lista os
 
 No leitor, abra **Audiobook** para ouvir o texto do PDF com uma voz instalada no sistema. Há controles para reproduzir, pausar, parar, escolher a voz e ajustar a velocidade. A narração avança pelas páginas automaticamente e pode ser iniciada diretamente na ficha do livro pelo botão **Ouvir livro**. PDFs digitalizados sem texto selecionável precisam de OCR, ainda não disponível no aplicativo. A qualidade das vozes depende das vozes instaladas no computador.
 
+Para anotar, selecione um trecho de texto no PDF, clique com o botão direito sobre a seleção e escolha **Adicionar nota**. As notas, com trecho e número da página, aparecem na ficha do livro (acessível ao clicar nele no menu lateral). PDFs digitalizados sem texto selecionável precisam de OCR.
+
+Enquanto um livro estiver aberto, a barra lateral mostra o progresso e as notas daquele livro. Clique em uma nota para ir à página correspondente; os trechos anotados ficam destacados no PDF com um marcador que leva à nota. Use **Ir para página** ou **Ir ao início** para saltar; após o salto, **Voltar à página** aparece logo abaixo da folha do PDF. Ele desaparece ao ser fechado, usado ou quando você vira a página normalmente. A barra lateral também permite voltar à biblioteca; o Audiobook permanece disponível no cabeçalho do leitor.
+
+Ao clicar na canetinha do trecho destacado, a nota é exibida na íntegra e pode ser removida após confirmação. Na barra lateral, clique com o botão direito sobre uma nota para ver as opções **Ver nota** e **Remover nota**. A ficha do livro também permite abrir as notas.
+
 Em **Arquivo → Configurações** (ou `Ctrl+,` no Windows), há três abas: **Biblioteca** (pasta dos PDFs), **Idioma** (português ou inglês) e **Exibição** (modo de abertura e tema normal/escuro). Na primeira execução, o idioma acompanha o sistema se for português; para outros idiomas, o padrão é inglês. Idioma e tema mudam imediatamente; o modo janela, maximizado ou tela cheia é aplicado na próxima abertura. As preferências são salvas localmente.
 
 Em **Alterar capa**, escolha um JPG/PNG do computador ou informe a URL direta de uma imagem JPG/PNG. As capas personalizadas e a pasta selecionada são armazenadas nos dados locais do aplicativo, sem modificar os PDFs. A primeira página é usada como prévia quando não há capa personalizada.

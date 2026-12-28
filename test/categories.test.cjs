@@ -4,13 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeApp(locale = 'pt-BR') {
+function makeApp(locale = 'pt-BR', bookNames = ['Livro.pdf']) {
   const handlers = {};
   const files = new Map();
   const mockFs = {
     mkdir: async () => {},
     writeFile: async (file, data) => { files.set(file, data); },
-    readdir: async () => [{ name: 'Livro.pdf', isFile: () => true }]
+    readdir: async () => bookNames.map((name) => ({ name, isFile: () => true }))
   };
   const electron = {
     app: { getPath: () => 'app-data', getLocale: () => locale, whenReady: () => new Promise(() => {}), on: () => {} },
@@ -85,4 +85,32 @@ test('histórico de sessões é salvo e retornado para o livro', async () => {
   const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
   assert.deepEqual(saved.readingSessions[id][0].pages, [4, 5]);
   await assert.rejects(invoke('book:session:visit', id, sessionId, 21), /encerrada/);
+});
+
+test('anotações guardam o trecho e a página e permanecem isoladas por livro', async () => {
+  const { handlers, files } = makeApp('pt-BR', ['Livro.pdf', 'Outro.pdf']);
+  const invoke = (name, ...args) => handlers[name]({}, ...args);
+  const { books } = await invoke('library:choose');
+  const id = books[0].id;
+  await assert.rejects(invoke('book:notes:add', id, 0, 'Um trecho', 'Minha nota'), /Página inválida/);
+  await assert.rejects(invoke('book:notes:add', id, 1, '  ', 'Minha nota'), /Seleção inválida/);
+  await assert.rejects(invoke('book:notes:add', id, 1, 'Um trecho', '  '), /Escreva uma nota/);
+  await assert.rejects(invoke('book:notes:add', id, 2, 'Um trecho', 'Minha nota', { start: 8, end: 3 }), /Seleção inválida/);
+  await invoke('book:notes:add', id, 2, '  Um trecho  ', '  Minha nota  ', { start: 12, end: 22 });
+  const notes = await invoke('book:notes:list', id);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].page, 2);
+  assert.equal(notes[0].quote, 'Um trecho');
+  assert.equal(notes[0].content, 'Minha nota');
+  assert.deepEqual(JSON.parse(JSON.stringify(notes[0].anchor)), { start: 12, end: 22 });
+  assert.ok(notes[0].createdAt);
+  assert.equal((await invoke('book:notes:list', books[1].id)).length, 0);
+  await assert.rejects(invoke('book:notes:list', 'inexistente'), /Livro inválido/);
+  const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
+  assert.equal(saved.notes[id][0].content, 'Minha nota');
+  await assert.rejects(invoke('book:notes:remove', books[1].id, notes[0].id), /Nota não encontrada/);
+  await assert.rejects(invoke('book:notes:remove', id, 'inexistente'), /Nota inválida/);
+  assert.equal(await invoke('book:notes:remove', id, notes[0].id), true);
+  assert.equal((await invoke('book:notes:list', id)).length, 0);
+  assert.equal(JSON.parse(files.get(path.join('app-data', 'settings.json'))).notes[id].length, 0);
 });

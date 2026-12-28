@@ -1,0 +1,50 @@
+.library-sidebar-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.library-sidebar-content[hidden], .book-sidebar-content[hidden] { display: none; }
+.sidebar.reading-book { height: 100vh; position: sticky; top: 0; }
+.book-sidebar-content { display: flex; flex: 1; flex-direction: column; min-height: 0; padding-top: 38px; }
+.book-sidebar-back { align-self: flex-start; padding: 6px 8px; border: 0; background: transparent; color: #71856b; font-size: 12px; font-weight: 600; text-align: left; }
+.book-sidebar-back:hover, .book-sidebar-back:focus-visible { color: #395d36; text-decoration: underline; }
+.book-sidebar-label, .book-sidebar-notes-header, .book-sidebar-progress-heading { font-size: 10px; font-weight: 700; letter-spacing: 1.3px; color: #9ca99a; }
+.book-sidebar-label { margin: 28px 8px 13px; }
+.book-sidebar-identity { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 0 5px; }
+.book-sidebar-cover { position: relative; display: grid; place-items: center; flex: 0 0 55px; width: 55px; height: 76px; overflow: hidden; border-radius: 4px; background: #e4ebe0; color: #71856b; box-shadow: 0 4px 12px #25302024; font: italic 25px Georgia, serif; }
+.book-sidebar-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.book-sidebar-identity strong { min-width: 0; max-height: 72px; overflow: hidden; overflow-wrap: anywhere; color: #465641; font: 16px/1.35 Georgia, serif; }
+.book-sidebar-progress { margin: 25px 4px 6px; }
+.book-sidebar-progress-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.book-sidebar-progress-heading strong { color: #64805d; font-size: 14px; letter-spacing: normal; }
+.book-sidebar-progress-text { margin: 6px 0 10px; color: #889586; font-size: 11px; }
+.book-sidebar-progress-bar { height: 6px; overflow: hidden; border-radius: 10px; background: #e6ede2; }
+.book-sidebar-progress-bar span { display: block; width: 0; height: 100%; border-radius: inherit; background: #84a47a; transition: width .2s ease; }
+.book-sidebar-nav { display: grid; gap: 4px; }
+.book-sidebar-link { display: flex; align-items: center; gap: 11px; width: 100%; padding: 11px 10px; border: 0; border-radius: 7px; background: transparent; color: #71816c; text-align: left; font-size: 12px; font-weight: 600; }
+.book-sidebar-link > span:first-child { width: 18px; color: #8aa282; text-align: center; font-size: 17px; }
+.book-sidebar-link:hover, .book-sidebar-link:focus-visible, .book-sidebar-link.active { background: #eef2eb; color: #536f4d; }
+.book-sidebar-jump-form { margin: 17px 5px 0; }
+.book-sidebar-jump-form label { display: block; margin-bottom: 8px; color: #9ca99a; font-size: 10px; font-weight: 700; letter-spacing: 1.3px; }
+.book-sidebar-jump-form > div { display: flex; gap: 6px; }
+.book-sidebar-jump-form input { width: 0; min-width: 0; flex: 1; padding: 8px; border: 1px solid #dfe7da; border-radius: 6px; background: #fff; color: #465641; font-size: 12px; }
+.book-sidebar-jump-form button { padding: 8px 12px; border: 0; border-radius: 6px; background: #748e6c; color: #fff; font-size: 12px; font-weight: 600; }
+.book-sidebar-jump-form button:hover, .book-sidebar-jump-form button:focus-visible { background: #587650; }
+.book-sidebar-notes-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 28px 7px 11px; }
+.book-sidebar-notes-count { min-width: 22px; padding: 3px 6px; border-radius: 20px; background: #e9f0e5; color: #688061; text-align: center; letter-spacing: normal; }
+.book-sidebar-notes { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 8px; padding: 0 4px 4px; scrollbar-width: thin; }
+.book-sidebar-note { display: block; width: 100%; min-width: 0; padding: 11px; border: 1px solid #e5ebe1; border-radius: 7px; background: #fafbf8; text-align: left; cursor: pointer; }
+.book-sidebar-note:hover, .book-sidebar-note:focus-visible, .book-sidebar-note.on-page { border-color: #9fb79a; background: #f0f5ed; }
+.book-sidebar-note-page { display: block; margin-bottom: 6px; color: #78916f; font-size: 10px; font-weight: 700; }
+.book-sidebar-note-quote, .book-sidebar-note-content { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.book-sidebar-note-quote { color: #4f624b; font: italic 12px/1.45 Georgia, serif; }
+.book-sidebar-note-content { margin-top: 5px; color: #879485; font-size: 11px; line-height: 1.4; }
+.book-sidebar-empty { margin: 3px 5px; color: #8b9887; font-size: 12px; line-height: 1.5; }
+.book-sidebar-tip { margin: 13px 5px 0; padding-top: 12px; border-top: 1px solid #ecf0e9; color: #9ca99a; font-size: 11px; line-height: 1.4; }
+html[data-theme="dark"] .book-sidebar-identity strong { color: #e2e9df; }
+html[data-theme="dark"] .book-sidebar-cover, html[data-theme="dark"] .book-sidebar-progress-bar, html[data-theme="dark"] .book-sidebar-notes-count { background: #39483b; color: #c7e0c1; }
+html[data-theme="dark"] .book-sidebar-progress-heading strong, html[data-theme="dark"] .book-sidebar-note-page { color: #b3cfac; }
+html[data-theme="dark"] .book-sidebar-back, html[data-theme="dark"] .book-sidebar-link, html[data-theme="dark"] .book-sidebar-note-quote { color: #c0d3bb; }
+html[data-theme="dark"] .book-sidebar-link:hover, html[data-theme="dark"] .book-sidebar-link:focus-visible, html[data-theme="dark"] .book-sidebar-link.active { background: #374b39; color: #d3ebcf; }
+html[data-theme="dark"] .book-sidebar-jump-form input { background: #28322a; border-color: #405043; color: #e2e9df; }
+html[data-theme="dark"] .book-sidebar-jump-form button { background: #536f50; }
+html[data-theme="dark"] .book-sidebar-note { background: #303d32; border-color: #405043; }
+html[data-theme="dark"] .book-sidebar-note:hover, html[data-theme="dark"] .book-sidebar-note:focus-visible, html[data-theme="dark"] .book-sidebar-note.on-page { background: #39483b; border-color: #789773; }
+html[data-theme="dark"] .book-sidebar-tip { border-color: #3b493d; }
+@media (prefers-reduced-motion: reduce) { .book-sidebar-progress-bar span { transition: none; } }

@@ -6,7 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { startSession, visitPage, changeActivity, finishSession, recoverSessions } = require('./reading-sessions');
 
 let window;
-let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {}, language: null, startupMode: 'fullscreen', theme: 'light' };
+let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {}, notes: {}, language: null, startupMode: 'fullscreen', theme: 'light' };
 let settingsWrite = Promise.resolve();
 let translate = (key) => key;
 let rebuildMenu = () => {};
@@ -29,7 +29,7 @@ async function loadSettings() {
     const saved = JSON.parse(await fs.readFile(settingsPath(), 'utf8'));
     settings = {
       folder: saved.folder || null, covers: saved.covers || {}, progress: saved.progress || {},
-      categories: saved.categories || [], bookCategories: saved.bookCategories || {}, readingSessions: saved.readingSessions || {},
+      categories: saved.categories || [], bookCategories: saved.bookCategories || {}, readingSessions: saved.readingSessions || {}, notes: saved.notes || {},
       language: ['pt', 'en'].includes(saved.language) ? saved.language : null,
       startupMode: ['window', 'maximized', 'fullscreen'].includes(saved.startupMode) ? saved.startupMode : 'fullscreen',
       theme: ['light', 'dark'].includes(saved.theme) ? saved.theme : 'light'
@@ -212,6 +212,35 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
+ipcMain.handle('book:notes:list', async (_event, id) => {
+  await findBook(id);
+  return [...(settings.notes[id] || [])].reverse();
+});
+ipcMain.handle('book:notes:add', async (_event, id, page, quote, content, anchor) => {
+  await findBook(id);
+  if (!Number.isSafeInteger(page) || page < 1 || (settings.progress[id]?.total && page > settings.progress[id].total)) throw new Error(t('Página inválida.'));
+  if (typeof quote !== 'string' || !quote.trim() || quote.trim().length > 2000) throw new Error(t('Seleção inválida.'));
+  if (typeof content !== 'string' || !content.trim() || content.trim().length > 5000) throw new Error(t('Escreva uma nota com até 5000 caracteres.'));
+  if (anchor != null && (typeof anchor !== 'object' || !Number.isSafeInteger(anchor.start) ||
+    !Number.isSafeInteger(anchor.end) || anchor.start < 0 || anchor.end <= anchor.start || anchor.end > 10000000)) {
+    throw new Error(t('Seleção inválida.'));
+  }
+  const note = { id: crypto.randomUUID(), page, quote: quote.trim(), content: content.trim(), createdAt: new Date().toISOString() };
+  if (anchor) note.anchor = { start: anchor.start, end: anchor.end };
+  (settings.notes[id] ||= []).push(note);
+  await saveSettings();
+  return note;
+});
+ipcMain.handle('book:notes:remove', async (_event, id, noteId) => {
+  await findBook(id);
+  if (typeof noteId !== 'string' || !/^[0-9a-f-]{36}$/.test(noteId)) throw new Error(t('Nota inválida.'));
+  const notes = settings.notes[id] || [];
+  const index = notes.findIndex((note) => note.id === noteId);
+  if (index < 0) throw new Error(t('Nota não encontrada.'));
+  notes.splice(index, 1);
+  await saveSettings();
+  return true;
+});
 function getSession(bookId, sessionId) {
   const session = settings.readingSessions[bookId]?.find((item) => item.id === sessionId);
   if (!session) throw new Error(t('Sessão de leitura não encontrada.'));
