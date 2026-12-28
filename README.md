@@ -1,6 +1,6 @@
 # Entrelinhas
 
-Leitor desktop de PDFs com uma biblioteca local, desenvolvido com Electron e PDF.js.
+Leitor de PDFs com biblioteca local. O aplicativo desktop usa Electron e PDF.js; a primeira versão Android está em [`mobile/`](mobile/README.md).
 
 ## Como executar
 

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f2">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>Entrelinhas</title>
+  <link rel="stylesheet" href="/src/mobile.css">
+</head>
+<body>
+  <div id="app">
+    <header class="app-header">
+      <div class="brand"><span class="brand-mark">e.</span><span>entrelinhas</span></div>
+      <button id="open-settings" class="icon-button" type="button" aria-label="Configurações" data-i18n-aria-label="Configurações">⚙</button>
+    </header>
+    <main>
+      <section id="library-view" class="screen">
+        <div class="section-heading"><span class="eyebrow" data-i18n="SUA COLEÇÃO">SUA COLEÇÃO</span><h1 data-i18n="Minha biblioteca">Minha biblioteca</h1><p data-i18n="Seus PDFs no seu aparelho.">Seus PDFs no seu aparelho.</p></div>
+        <div class="library-actions"><label for="add-files" class="primary-button">＋ <span data-i18n="Adicionar PDFs">Adicionar PDFs</span></label><input id="add-files" type="file" accept=".pdf,application/pdf" multiple hidden></div>
+        <p id="library-error" class="error" role="alert" hidden></p>
+        <div id="books" class="book-grid"></div>
+        <div id="library-empty" class="empty"><div class="empty-icon">▤</div><h2 data-i18n="Sua biblioteca começa aqui">Sua biblioteca começa aqui</h2><p data-i18n="Escolha PDFs do seu aparelho para ler sem internet.">Escolha PDFs do seu aparelho para ler sem internet.</p></div>
+      </section>
+      <section id="detail-view" class="screen" hidden>
+        <button id="detail-back" class="back-button" type="button">← <span data-i18n="Biblioteca">Biblioteca</span></button>
+        <div class="detail-hero"><div class="detail-cover">e.</div><div><span class="eyebrow" data-i18n="DOCUMENTO PDF">DOCUMENTO PDF</span><h1 id="detail-title"></h1><p id="detail-progress"></p></div></div>
+        <div class="detail-actions"><button id="detail-read" type="button" class="primary-button" data-i18n="Continuar leitura">Continuar leitura</button><button id="detail-remove" type="button" class="text-danger" data-i18n="Remover livro">Remover livro</button></div>
+        <section class="detail-notes"><h2 data-i18n="Minhas notas">Minhas notas</h2><div id="detail-notes-list"></div></section>
+      </section>
+      <section id="reader-view" class="reader-screen" hidden>
+        <header class="reader-header"><button id="reader-back" type="button" class="icon-button" aria-label="Voltar" data-i18n-aria-label="Voltar">←</button><strong id="reader-title"></strong><button id="reader-notes" type="button" class="icon-button" aria-label="Minhas notas" data-i18n-aria-label="Minhas notas">▤</button></header>
+        <div id="reader-viewport" class="reader-viewport"><div id="page-frame" class="page-frame"><canvas id="pdf-canvas"></canvas><div id="text-layer" class="textLayer"></div><div id="pdf-links" class="pdf-links"></div></div></div>
+        <button id="add-selection-note" type="button" class="selection-action" hidden data-i18n="Anotar trecho">Anotar trecho</button>
+        <p id="reader-error" class="reader-error error" role="alert" hidden></p>
+        <footer class="reader-footer"><button id="previous-page" type="button" class="page-button" aria-label="Página anterior" data-i18n-aria-label="Página anterior">←</button><button id="jump-open" type="button" class="page-status" aria-label="Ir para página" data-i18n-aria-label="Ir para página"></button><button id="next-page" type="button" class="page-button" aria-label="Próxima página" data-i18n-aria-label="Próxima página">→</button><button id="zoom-out" type="button" class="page-button zoom-button" aria-label="Diminuir zoom" data-i18n-aria-label="Diminuir zoom">−</button><button id="zoom-in" type="button" class="page-button zoom-button" aria-label="Aumentar zoom" data-i18n-aria-label="Aumentar zoom">＋</button></footer>
+      </section>
+    </main>
+  </div>
+  <dialog id="jump-dialog" class="sheet"><form id="jump-form"><div class="sheet-heading"><h2 data-i18n="Ir para página">Ir para página</h2><button type="button" class="icon-button" data-close="jump-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><label for="jump-page" data-i18n="Número da página">Número da página</label><input id="jump-page" type="number" min="1" step="1" required><button type="submit" class="primary-button full" data-i18n="Ir">Ir</button></form></dialog>
+  <dialog id="note-dialog" class="sheet"><form id="note-form"><div class="sheet-heading"><h2 data-i18n="Adicionar nota">Adicionar nota</h2><button type="button" class="icon-button" data-close="note-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><p id="selected-page" class="eyebrow"></p><blockquote id="selected-quote"></blockquote><label for="note-text" data-i18n="Sua nota">Sua nota</label><textarea id="note-text" rows="5" maxlength="5000" required></textarea><p id="note-error" class="error" role="alert" hidden></p><button type="submit" class="primary-button full" data-i18n="Salvar nota">Salvar nota</button></form></dialog>
+  <dialog id="notes-dialog" class="sheet"><div class="sheet-heading"><h2 data-i18n="Minhas notas">Minhas notas</h2><button type="button" class="icon-button" data-close="notes-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><div id="reader-notes-list" class="notes-list"></div></dialog>
+  <dialog id="settings-dialog" class="sheet"><div class="sheet-heading"><h2 data-i18n="Configurações">Configurações</h2><button type="button" class="icon-button" data-close="settings-dialog" aria-label="Fechar" data-i18n-aria-label="Fechar">✕</button></div><label for="language" data-i18n="Idioma">Idioma</label><select id="language"><option value="pt" data-i18n="Português">Português</option><option value="en" data-i18n="Inglês">Inglês</option></select><label for="theme" data-i18n="Tema">Tema</label><select id="theme"><option value="light" data-i18n="Normal">Normal</option><option value="dark" data-i18n="Escuro">Escuro</option></select><p class="settings-hint" data-i18n="Os livros são salvos neste aparelho e não sincronizam com o computador.">Os livros são salvos neste aparelho e não sincronizam com o computador.</p></dialog>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>
