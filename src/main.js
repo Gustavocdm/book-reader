@@ -200,18 +200,32 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
-ipcMain.handle('book:convert:save', async (_event, id, bytes) => {
+ipcMain.handle('book:convert:save', async (_event, id, bytes, replaceExisting = false) => {
   const source = await findBook(id);
   if (path.extname(source).toLowerCase() !== '.pdf') throw new Error(t('Apenas PDFs podem ser convertidos.'));
+  if (typeof replaceExisting !== 'boolean') throw new Error(t('Arquivo JRI inválido.'));
   if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 200 * 1024 * 1024 ||
     Buffer.from(bytes.subarray(0, 5)).toString() !== 'JRI1\n') throw new Error(t('Arquivo JRI inválido.'));
   const target = path.join(path.dirname(source), `${path.basename(source, path.extname(source))}.jri`);
-  try { await fs.writeFile(target, bytes, { flag: 'wx' }); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error(t('Já existe um arquivo JRI para este livro.'));
-    throw error;
+  if (replaceExisting) {
+    // Only replace an existing JRI after the renderer has confirmed the action.
+    await fs.access(target);
+    const temporary = `${target}.${crypto.randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temporary, bytes, { flag: 'wx' });
+      await fs.rename(temporary, target);
+    } catch (error) {
+      await fs.unlink(temporary).catch(() => {});
+      throw error;
+    }
+  } else {
+    try { await fs.writeFile(target, bytes, { flag: 'wx' }); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error(t('Já existe um arquivo JRI para este livro.'));
+      throw error;
+    }
   }
-  settings.bookCategories[bookId(target)] = [...(settings.bookCategories[id] || [])];
+  settings.bookCategories[bookId(target)] ||= [...(settings.bookCategories[id] || [])];
   await saveSettings();
   return listBooks();
 });

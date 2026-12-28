@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderPdfCover } from '../src/book-covers.mjs';
+import { renderPdfCover, renderJriCover } from '../src/book-covers.mjs';
 
 test('renders the first PDF page at thumbnail size using ranged reads and releases the document', async () => {
   const reads = [];
@@ -50,4 +50,25 @@ test('renders the first PDF page at thumbnail size using ranged reads and releas
   assert.equal(canvas.height, 340);
   assert.deepEqual(reads, [[0, 64]]);
   assert.equal(destroyed, true);
+});
+
+test('uses the PDF first-page cover embedded in JRI, with a visual fallback for old JRI books', () => {
+  const canvas = {
+    width: 0, height: 0,
+    getContext: () => ({
+      fillRect() {}, fillText() {},
+      measureText: (text) => ({ width: text.length * 12 })
+    }),
+    toDataURL: () => 'data:image/png;base64,dGl0bGU='
+  };
+  const saved = 'data:image/jpeg;base64,Y292ZXI=';
+  assert.equal(renderJriCover({ title: 'Livro', cover: saved, sections: [] }, canvas), saved);
+  assert.equal(renderJriCover({
+    title: 'Livro', sections: [{ blocks: [{ type: 'image', data: 'data:image/png;base64,aW1hZ2U=' }] }]
+  }, canvas), 'data:image/png;base64,aW1hZ2U=');
+  assert.equal(renderJriCover({
+    title: 'Livro sem capa', sections: [{ blocks: [{ type: 'paragraph', text: 'Começo do livro' }] }]
+  }, canvas), 'data:image/png;base64,dGl0bGU=');
+  assert.equal(canvas.width, 240);
+  assert.equal(canvas.height, 340);
 });

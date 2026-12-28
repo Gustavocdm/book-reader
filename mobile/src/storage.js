@@ -159,6 +159,32 @@ export async function addBook(file, nativeFiles = null, extra = {}) {
   }
 }
 
+export async function replaceBookFile(book, file, nativeFiles = null) {
+  if (book.format !== 'jri' || !/\.jri$/i.test(file.name)) throw new Error('Arquivo JRI inválido.');
+  const updated = { ...book, size: file.size };
+  if (nativeFiles) {
+    // Write to a new path first. A failed copy must never destroy the old JRI.
+    const path = await nativeFiles.store(file, crypto.randomUUID(), book.name);
+    try {
+      updated.filePath = path;
+      await saveBook(updated);
+    } catch (error) {
+      await nativeFiles.remove(path).catch(() => {});
+      throw error;
+    }
+    if (book.filePath) await nativeFiles.remove(book.filePath).catch(() => {});
+    else await removeStoredFile(book.id).catch(() => {});
+  } else {
+    const db = await database();
+    const tx = db.transaction(['books', 'files'], 'readwrite');
+    const finished = done(tx);
+    tx.objectStore('files').put(file, book.id);
+    tx.objectStore('books').put(updated);
+    await finished;
+  }
+  return updated;
+}
+
 export async function saveBook(book) {
   const db = await database();
   const tx = db.transaction('books', 'readwrite');

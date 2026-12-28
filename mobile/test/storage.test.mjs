@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addBook, getBook, getBookFile, getBookCover, saveBookCover, migrateBooks, removeBook,
+  addBook, replaceBookFile, getBook, getBookFile, getBookCover, saveBookCover, saveBook, migrateBooks, removeBook,
   listBooks, listCategories, createCategory, setBookCategories,
   startReadingSession, visitReadingPage, setReadingActivity, pulseReadingSession,
   endReadingSession, recoverReadingSessions, readingHistory
@@ -82,6 +82,36 @@ test('failed migration keeps the original book and PDF intact', async () => {
   assert.equal((await getBook(old.id)).filePath, undefined);
   assert.ok(await getBookFile(old.id));
   await removeBook(old.id);
+});
+
+test('reconverts a JRI without deleting its notes, progress or old file on failure', async () => {
+  const paths = new Map();
+  const native = {
+    async store(file, id) {
+      const path = `Entrelinhas/${id}.jri`;
+      paths.set(path, await file.text());
+      return path;
+    },
+    async remove(path) { paths.delete(path); }
+  };
+  const original = await addBook(new File(['old'], 'Reconvert.jri'), native);
+  original.notes = [{ id: 'note', page: 2, content: 'Lembrete' }];
+  original.page = 2;
+  original.total = 4;
+  await saveBook(original);
+  const oldPath = original.filePath;
+  await assert.rejects(replaceBookFile(original, new File(['new'], 'Reconvert.jri'),
+    { store: async () => { throw new Error('disk full'); } }), /disk full/);
+  assert.equal(paths.get(oldPath), 'old');
+  const updated = await replaceBookFile(original, new File(['new'], 'Reconvert.jri'), native);
+  assert.equal(updated.id, original.id);
+  assert.notEqual(updated.filePath, oldPath);
+  assert.equal(paths.get(updated.filePath), 'new');
+  assert.equal(paths.has(oldPath), false);
+  assert.equal((await getBook(original.id)).page, 2);
+  assert.deepEqual((await getBook(original.id)).notes, original.notes);
+  await removeBook(original.id, native);
+  assert.equal(paths.size, 0);
 });
 
 test('persists a thumbnail separately and deletes it with the book', async () => {

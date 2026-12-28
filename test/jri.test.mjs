@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as pdfjs from '../node_modules/pdfjs-dist/legacy/build/pdf.mjs';
 import { encodeJri, decodeJri, convertPdfToJri } from '../src/jri.mjs';
+
+function pdfBytes(objects) {
+  const chunks = [Buffer.from('%PDF-1.4\n')];
+  const offsets = [0];
+  let size = chunks[0].length;
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(size);
+    const chunk = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), objects[index], Buffer.from('\nendobj\n')]);
+    chunks.push(chunk);
+    size += chunk.length;
+  }
+  const xref = size;
+  chunks.push(Buffer.from(`xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) =>
+    `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+function fakeCanvas() {
+  return {
+    width: 0, height: 0, getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toDataURL: (format) => `data:${format};base64,aGVsbG8=`
+  };
+}
 
 test('JRI files round-trip text and embedded images, reject unsupported files', async () => {
   const book = {
@@ -8,20 +32,27 @@ test('JRI files round-trip text and embedded images, reject unsupported files', 
     sections: [{ sourcePage: 1, blocks: [
       { type: 'heading', text: 'Capítulo 1' },
       { type: 'paragraph', text: 'Texto que se ajusta à tela.' },
-      { type: 'image', data: 'data:image/jpeg;base64,aGVsbG8=' }
+      { type: 'image', data: 'data:image/png;base64,aGVsbG8=' }
     ] }]
   };
   const bytes = await encodeJri(book);
   assert.equal(new TextDecoder().decode(bytes.subarray(0, 5)), 'JRI1\n');
   assert.deepEqual(await decodeJri(bytes), book);
+  const legacy = { ...book, sections: [{ sourcePage: 1, blocks: [{ type: 'image', data: 'data:image/jpeg;base64,aGVsbG8=' }] }] };
+  assert.deepEqual(await decodeJri(await encodeJri(legacy)), legacy);
   await assert.rejects(decodeJri(new TextEncoder().encode('%PDF-1.4')), /inválido/);
   await assert.rejects(encodeJri({ ...book, version: 2 }), /versão/);
+  await assert.rejects(encodeJri({ ...book, cover: 'javascript:alert(1)' }), /Imagem/);
   await assert.rejects(encodeJri({ ...book, sections: [{ sourcePage: 1, blocks: [{ type: 'image', data: 'javascript:alert(1)' }] }] }), /Imagem/);
 });
 
-test('converts selectable text and cropped raster illustrations, but not image-only PDFs', async () => {
+test('keeps PDF illustrations as images and text outside them as reflowable text', async () => {
   let renders = 0;
-  const pdfjs = { OPS: { save: 1, restore: 2, transform: 3, paintImageXObject: 4, paintInlineImageXObject: 5, paintImageMaskXObject: 6 } };
+  const formats = [];
+  const pdfjs = { OPS: {
+    save: 1, restore: 2, transform: 3, paintImageXObject: 4, paintInlineImageXObject: 5,
+    paintImageMaskXObject: 6, paintImageXObjectRepeat: 7, paintInlineImageXObjectGroup: 8
+  } };
   const page = {
     getViewport: ({ scale }) => ({
       width: 600 * scale, height: 800 * scale,
@@ -29,11 +60,12 @@ test('converts selectable text and cropped raster illustrations, but not image-o
     }),
     getTextContent: async () => ({ items: [
       { str: 'Um texto', transform: [1, 0, 0, 1, 20, 720], height: 12 },
-      { str: 'contínuo', transform: [1, 0, 0, 1, 20, 703], height: 12 }
+      { str: 'contínuo', transform: [1, 0, 0, 1, 20, 703], height: 12 },
+      { str: 'Camada OCR sobre a imagem', transform: [1, 0, 0, 1, 50, 350], height: 12 }
     ] }),
     getOperatorList: async () => ({
-      fnArray: [1, 3, 4, 2],
-      argsArray: [[], [200, 0, 0, 150, 40, 400], ['img'], []]
+      fnArray: [1, 3, 4, 2, 1, 3, 5, 2],
+      argsArray: [[], [200, 0, 0, 150, 40, 250], ['img'], [], [], [20, 0, 0, 20, 400, 300], ['icon'], []]
     }),
     render: () => { renders++; return { promise: Promise.resolve() }; },
     cleanup: () => {}
@@ -41,12 +73,96 @@ test('converts selectable text and cropped raster illustrations, but not image-o
   const canvasFactory = () => ({
     width: 0, height: 0,
     getContext: () => ({ fillRect() {}, drawImage() {} }),
-    toDataURL: () => 'data:image/jpeg;base64,aGVsbG8='
+    toDataURL: (format) => { formats.push(format); return 'data:image/png;base64,aGVsbG8='; }
   });
   const result = await convertPdfToJri(pdfjs, { numPages: 1, getPage: async () => page }, 'Livro', canvasFactory);
   assert.equal(renders, 1);
-  assert.deepEqual(result.sections[0].blocks.map((block) => block.type), ['paragraph', 'image']);
+  assert.deepEqual(formats, ['image/jpeg', 'image/png', 'image/png']);
+  assert.match(result.cover, /^data:image\/png;base64,/);
+  assert.deepEqual(result.sections[0].blocks.map((block) => block.type), ['paragraph', 'image', 'image']);
   assert.match(result.sections[0].blocks[0].text, /Um texto contínuo/);
+  assert.doesNotMatch(JSON.stringify(result.sections[0].blocks), /Camada OCR/);
+  assert.equal(result.sections[0].blocks[1].text, undefined);
+});
+
+test('converts image-only scanned PDFs into image-only JRI books, without OCR', async () => {
+  const pdfjs = { OPS: { save: 1, restore: 2, transform: 3, paintImageXObject: 4 } };
+  const page = {
+    getViewport: ({ scale }) => ({
+      width: 600 * scale, height: 800 * scale,
+      convertToViewportPoint: (x, y) => [x * scale, (800 - y) * scale]
+    }),
+    getTextContent: async () => ({ items: [] }),
+    getOperatorList: async () => ({ fnArray: [1, 3, 4, 2], argsArray: [[], [600, 0, 0, 800, 0, 0], ['scan'], []] }),
+    render: () => ({ promise: Promise.resolve() }),
+    cleanup: () => {}
+  };
+  const canvasFactory = () => ({
+    width: 0, height: 0, getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toDataURL: () => 'data:image/png;base64,aGVsbG8='
+  });
   const scanned = { ...page, getTextContent: async () => ({ items: [] }) };
-  await assert.rejects(convertPdfToJri(pdfjs, { numPages: 1, getPage: async () => scanned }, 'Imagem', canvasFactory), /OCR/);
+  const result = await convertPdfToJri(pdfjs, { numPages: 1, getPage: async () => scanned }, 'Imagem', canvasFactory);
+  assert.deepEqual(result.sections[0].blocks.map((block) => block.type), ['image']);
+  assert.deepEqual(await decodeJri(await encodeJri(result)), result);
+});
+
+test('detects an image XObject in a real PDF.js operator list', async () => {
+  const drawing = Buffer.from('q 120 0 0 120 40 80 cm /Im1 Do Q');
+  const pixels = Buffer.alloc(20 * 20 * 3, 180);
+  const stream = (bytes, attributes = '') => Buffer.concat([
+    Buffer.from(`<< /Length ${bytes.length} ${attributes} >>\nstream\n`),
+    bytes,
+    Buffer.from('\nendstream')
+  ]);
+  const objects = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>'),
+    stream(drawing),
+    stream(pixels, '/Type /XObject /Subtype /Image /Width 20 /Height 20 /ColorSpace /DeviceRGB /BitsPerComponent 8')
+  ];
+  const document = await pdfjs.getDocument({ data: pdfBytes(objects) }).promise;
+  try {
+    const page = await document.getPage(1);
+    const operators = await page.getOperatorList();
+    assert.ok(operators.fnArray.includes(pdfjs.OPS.paintImageXObject));
+    page.render = () => ({ promise: Promise.resolve() });
+    const converted = await convertPdfToJri(pdfjs, document, 'Ilustração', fakeCanvas);
+    assert.deepEqual(converted.sections[0].blocks.map((block) => block.type), ['image']);
+  } finally {
+    await document.destroy();
+  }
+});
+
+test('captures a real vector diagram and its labels as an image, not loose text', async () => {
+  const drawing = Buffer.from([
+    'BT /F1 10 Tf 20 350 Td (Paragraph before.) Tj ET',
+    'q 45 160 210 110 re S',
+    '55 180 60 45 re S 140 180 65 45 re S',
+    'BT /F1 8 Tf 55 283 Td (Browser) Tj ET',
+    'BT /F1 8 Tf 65 206 Td (User mode) Tj ET Q',
+    'BT /F1 8 Tf 20 130 Td (Figure caption.) Tj ET'
+  ].join('\n'));
+  const objects = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>'),
+    Buffer.concat([Buffer.from(`<< /Length ${drawing.length} >>\nstream\n`), drawing, Buffer.from('\nendstream')]),
+    Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  ];
+  const document = await pdfjs.getDocument({ data: pdfBytes(objects) }).promise;
+  try {
+    const page = await document.getPage(1);
+    assert.ok((await page.getOperatorList()).fnArray.includes(pdfjs.OPS.constructPath));
+    page.render = () => ({ promise: Promise.resolve() });
+    const converted = await convertPdfToJri(pdfjs, document, 'Diagramas', fakeCanvas);
+    assert.deepEqual(converted.sections[0].blocks.map((block) => block.type), ['paragraph', 'image', 'paragraph']);
+    assert.match(converted.sections[0].blocks[0].text, /Paragraph before/);
+    assert.match(converted.sections[0].blocks[2].text, /Figure caption/);
+    assert.doesNotMatch(JSON.stringify(converted.sections[0].blocks), /Browser|User mode/);
+    assert.match(converted.cover, /^data:image\/jpeg;base64,/);
+  } finally {
+    await document.destroy();
+  }
 });

@@ -215,7 +215,13 @@ function getPreview(book) {
 }
 
 async function loadPreview(book) {
-  if (book.format === 'jri') throw new Error('JRI não precisa de prévia PDF.');
+  if (book.format === 'jri') {
+    const converted = await decodeJri(await window.library.readBook(book.id));
+    return {
+      total: book.progress?.total,
+      image: converted.cover || converted.sections[0]?.blocks.find((block) => block.type === 'image')?.data
+    };
+  }
   let document;
   try {
     const data = await window.library.readBook(book.id);
@@ -425,7 +431,7 @@ function renderLibrary(data) {
     lastOpened.className = 'last-opened';
     lastOpened.textContent = book.progress?.lastOpened ? t('Última abertura: {date}', { date: new Date(book.progress.lastOpened).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('Nunca lido');
     updateProgressLabel(progress, book.progress?.page || 0, book.progress?.total);
-    if (book.format !== 'jri' && (!book.cover || !book.progress?.total)) makeThumbnail(book, cover, version, progress);
+    if (!book.cover && (book.format === 'jri' || !book.progress?.total)) makeThumbnail(book, cover, version, progress);
     cover.addEventListener('click', () => openBook(book));
     const info = document.createElement('div');
     info.className = 'book-info';
@@ -641,11 +647,11 @@ function renderBookDetails(book) {
     label.textContent = t('Sem categoria');
     categories.append(label);
   }
-  if (book.format !== 'jri' && (!book.cover || !book.progress?.total)) {
+  if (!book.cover || (book.format !== 'jri' && !book.progress?.total)) {
     getPreview(book).then((preview) => {
       if (version !== detailVersion || $('#detail-view').hidden) return;
       updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
-      if (book.cover) return;
+      if (book.cover || !preview.image) return;
       const image = document.createElement('img');
       image.alt = t('Prévia de {name}', { name: book.name });
       image.src = preview.image;
@@ -686,7 +692,11 @@ function readerAvailableSize() {
 }
 
 async function convertBook(book) {
-  if (!window.confirm(t('Converter “{name}” para JRI? O PDF original será mantido. Texto e imagens serão ajustados para leitura, mas tabelas podem perder a disposição e PDFs sem texto exigem OCR.', { name: book.name }))) return;
+  const existing = library.books.find((item) => item.format === 'jri' && item.name === book.name);
+  const confirmation = existing
+    ? 'Reconverter “{name}” para JRI? O arquivo JRI anterior será substituído; notas e progresso serão mantidos. O PDF original não será alterado.'
+    : 'Converter “{name}” para JRI? O PDF original será mantido. Texto selecionável se ajusta à tela; imagens e páginas digitalizadas permanecem imagens, sem OCR. Tabelas podem perder a disposição.';
+  if (!window.confirm(t(confirmation, { name: book.name }))) return;
   let document;
   const message = $('#message');
   message.hidden = false;
@@ -696,7 +706,7 @@ async function convertBook(book) {
     const converted = await convertPdfToJri(pdfjs, document, book.name, () => window.document.createElement('canvas'),
       (page, total) => { message.textContent = t('Convertendo página {page} de {total}...', { page, total }); });
     const bytes = await encodeJri(converted);
-    await window.library.saveConvertedBook(book.id, bytes);
+    await window.library.saveConvertedBook(book.id, bytes, !!existing);
     await refresh();
     message.textContent = t('Arquivo JRI criado ao lado do PDF.');
     message.hidden = false;
@@ -1079,7 +1089,7 @@ async function makeThumbnail(book, cover, version, progress) {
     const preview = await getPreview(book);
     if (version !== libraryVersion) return;
     updateProgressLabel(progress, book.progress?.page || 0, preview.total);
-    if (book.cover) return;
+    if (book.cover || !preview.image) return;
     const image = window.document.createElement('img');
     image.alt = '';
     image.draggable = false;

@@ -6,13 +6,13 @@ import { destinationPage } from '../../src/pdf-index.mjs';
 import { createJumpHistory } from '../../src/jump-navigation.mjs';
 import { toggleCategory } from '../../src/category-filter.mjs';
 import {
-  addBook, getBookFile, getBookCover, saveBookCover, listBooks, listCategories,
+  addBook, replaceBookFile, getBookFile, getBookCover, saveBookCover, listBooks, listCategories,
   createCategory, setBookCategories, migrateBooks, removeBook, saveBook,
   startReadingSession, visitReadingPage, setReadingActivity, pulseReadingSession,
   endReadingSession, recoverReadingSessions, readingHistory
 } from './storage.js';
 import { createRangeTransport } from './pdf-source.mjs';
-import { renderPdfCover } from './book-covers.mjs';
+import { renderPdfCover, renderJriCover } from './book-covers.mjs';
 import { nativeBookFiles } from './native-files.mjs';
 import { initialLanguage, mobileTranslate } from './i18n.mjs';
 import { swipePageDirection } from './swipe.mjs';
@@ -130,6 +130,33 @@ function runCoverQueue() {
 async function loadBookCover(item) {
   const saved = await getBookCover(item.id);
   if (saved) return saved;
+  if (item.format === 'jri') {
+    let image;
+    const original = libraryBooks.find((candidate) => candidate.id === item.convertedFrom && candidate.format !== 'jri');
+    if (original) {
+      try {
+        image = await getBookCover(original.id);
+        if (!image) {
+          const source = original.filePath && deviceFiles
+            ? { size: await deviceFiles.size(original.filePath), read: (begin, end) => deviceFiles.read(original.filePath, begin, end) }
+            : await getBookFile(original.id);
+          if (source) {
+            image = await renderPdfCover(pdfjs, source, document.createElement('canvas'));
+            await saveBookCover(original.id, image);
+          }
+        }
+      }
+      catch (error) { console.warn('Unable to reuse PDF cover:', error); }
+    }
+    if (!image) {
+      const bytes = item.filePath && deviceFiles
+        ? await deviceFiles.read(item.filePath, 0, await deviceFiles.size(item.filePath))
+        : await getBookFile(item.id).then((file) => file.arrayBuffer());
+      image = renderJriCover(await decodeJri(bytes), document.createElement('canvas'));
+    }
+    await saveBookCover(item.id, image);
+    return image;
+  }
   const source = item.filePath && deviceFiles
     ? { size: await deviceFiles.size(item.filePath), read: (begin, end) => deviceFiles.read(item.filePath, begin, end) }
     : await getBookFile(item.id);
@@ -325,7 +352,6 @@ function renderLibraryBooks() {
     }
     button.addEventListener('click', () => openDetail(item));
     grid.append(button);
-    if (item.format === 'jri') continue;
     if (coverObserver) {
       coverItems.set(cover, item);
       coverObserver.observe(cover);
@@ -369,7 +395,7 @@ function openDetail(item) {
   const detailCover = $('.detail-cover');
   detailCover.textContent = item.format === 'jri' ? 'j.' : 'e.';
   detailCover.dataset.bookId = item.id;
-  if (item.format !== 'jri') showBookCover(detailCover, item);
+  showBookCover(detailCover, item);
   $('#detail-convert').hidden = item.format === 'jri';
   message('#detail-convert-status');
   renderNotes();
@@ -718,12 +744,16 @@ $('#add-files').addEventListener('change', async (event) => {
 $('#detail-convert').addEventListener('click', async () => {
   const sourceBook = book;
   if (!sourceBook || sourceBook.format === 'jri') return;
-  if (!confirm(t('Converter “{name}” para JRI? O PDF original será mantido. Texto e imagens serão ajustados para leitura, mas tabelas podem perder a disposição e PDFs sem texto exigem OCR.', { name: sourceBook.name }))) return;
+  const existing = (await listBooks()).find((item) => item.format === 'jri' &&
+    (item.convertedFrom === sourceBook.id || (!item.convertedFrom && item.name === sourceBook.name)));
+  const confirmation = existing
+    ? 'Reconverter “{name}” para JRI? O arquivo JRI anterior será substituído; notas e progresso serão mantidos. O PDF original não será alterado.'
+    : 'Converter “{name}” para JRI? O PDF original será mantido. Texto selecionável se ajusta à tela; imagens e páginas digitalizadas permanecem imagens, sem OCR. Tabelas podem perder a disposição.';
+  if (!confirm(t(confirmation, { name: sourceBook.name }))) return;
   const button = $('#detail-convert');
   button.disabled = true;
   let document;
   try {
-    if ((await listBooks()).some((item) => item.convertedFrom === sourceBook.id)) throw new Error(t('Já existe um arquivo JRI para este livro.'));
     const source = sourceBook.filePath && deviceFiles
       ? { size: await deviceFiles.size(sourceBook.filePath), read: (begin, end) => deviceFiles.read(sourceBook.filePath, begin, end) }
       : await getBookFile(sourceBook.id);
@@ -733,7 +763,12 @@ $('#detail-convert').addEventListener('click', async () => {
       (page, total) => message('#detail-convert-status', t('Convertendo página {page} de {total}...', { page, total })));
     const bytes = await encodeJri(converted);
     const file = new File([bytes], `${sourceBook.name}.jri`, { type: 'application/octet-stream' });
-    await addBook(file, deviceFiles, { convertedFrom: sourceBook.id, categoryIds: sourceBook.categoryIds });
+    const created = existing
+      ? await replaceBookFile({ ...existing, convertedFrom: sourceBook.id }, file, deviceFiles)
+      : await addBook(file, deviceFiles, { convertedFrom: sourceBook.id, categoryIds: sourceBook.categoryIds });
+    coverCache.delete(created.id);
+    if (converted.cover) await saveBookCover(created.id, converted.cover)
+      .catch((error) => console.warn('Unable to cache JRI cover:', error));
     await refreshBooks();
     message('#detail-convert-status', t('Arquivo JRI criado ao lado do PDF.'));
   } catch (error) {
