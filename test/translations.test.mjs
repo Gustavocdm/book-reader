@@ -14,4 +14,6 @@ test('usa português apenas para locales portugueses e inglês nos demais casos'
 test('traduz textos dinâmicos sem modificar nomes de livros', () => {
   assert.equal(translate('Todos os livros', 'en'), 'All books');
   assert.equal(translate('Ler {name}', 'en', { name: 'Meu Livro' }), 'Read Meu Livro');
+  assert.equal(translate('1 sessão', 'en'), '1 session');
+  assert.equal(translate('{count} sessões', 'en', { count: 3 }), '3 sessions');
 });

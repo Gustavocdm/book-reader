@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const { startSession, visitPage, changeActivity, finishSession, recoverSessions } = require('./reading-sessions');
+const { startSession, visitPage, changeActivity, finishSession, recoverSessions, summarizeSessionsByDay } = require('./reading-sessions');
 
 let window;
 let settings = { folder: null, covers: {}, progress: {}, categories: [], bookCategories: {}, readingSessions: {}, notes: {}, language: null, startupMode: 'fullscreen', theme: 'light' };
@@ -249,9 +249,7 @@ function getSession(bookId, sessionId) {
 
 ipcMain.handle('book:sessions:list', async (_event, id) => {
   await findBook(id);
-  return (settings.readingSessions[id] || []).map(({ id: sessionId, startedAt, endedAt, pages, elapsedMs }) => ({
-    id: sessionId, startedAt, endedAt, pagesRead: pages.length, elapsedMs
-  })).reverse();
+  return summarizeSessionsByDay(settings.readingSessions[id] || []);
 });
 ipcMain.handle('book:session:start', async (_event, id, page, total, active) => {
   await findBook(id);

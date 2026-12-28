@@ -54,4 +54,21 @@ function recoverSessions(sessions) {
   return recovered;
 }
 
-module.exports = { startSession, visitPage, changeActivity, finishSession, recoverSessions };
+function summarizeSessionsByDay(sessions) {
+  const days = new Map();
+  for (const session of sessions) {
+    const started = new Date(session.startedAt);
+    if (Number.isNaN(started.getTime())) continue;
+    const date = `${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, '0')}-${String(started.getDate()).padStart(2, '0')}`;
+    if (!days.has(date)) days.set(date, { date, sessionCount: 0, pages: new Set(), elapsedMs: 0 });
+    const day = days.get(date);
+    day.sessionCount++;
+    for (const page of Array.isArray(session.pages) ? session.pages : []) day.pages.add(page);
+    if (Number.isFinite(session.elapsedMs) && session.elapsedMs > 0) day.elapsedMs += session.elapsedMs;
+  }
+  return [...days.values()]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(({ date, sessionCount, pages, elapsedMs }) => ({ date, sessionCount, pagesRead: pages.size, elapsedMs }));
+}
+
+module.exports = { startSession, visitPage, changeActivity, finishSession, recoverSessions, summarizeSessionsByDay };

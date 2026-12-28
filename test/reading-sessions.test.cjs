@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startSession, visitPage, changeActivity, finishSession, recoverSessions } = require('../src/reading-sessions');
+const { startSession, visitPage, changeActivity, finishSession, recoverSessions, summarizeSessionsByDay } = require('../src/reading-sessions');
 
 test('registra páginas distintas e desconta o tempo fora da janela de leitura', () => {
   const session = startSession('sessao-1', 10, 100, true, 1000);
@@ -34,4 +34,18 @@ test('não permite páginas fora do PDF nem continuar sessão encerrada', () => 
   assert.throws(() => visitPage(session, 3, 2000), /Página inválida/);
   finishSession(session, 3000);
   assert.throws(() => visitPage(session, 2, 4000), /encerrada/);
+});
+
+test('histórico agrupa por dia local e conta sessões, páginas únicas e tempo', () => {
+  const at = (day, hour) => new Date(2026, 11, day, hour).toISOString();
+  const days = summarizeSessionsByDay([
+    { startedAt: at(26, 20), pages: [1, 2], elapsedMs: 60000 },
+    { startedAt: at(26, 23), endedAt: at(27, 1), pages: [2, 3], elapsedMs: 120000 },
+    { startedAt: at(27, 10), pages: [4], elapsedMs: 30000 }
+  ]);
+  assert.deepEqual(days, [
+    { date: '2026-12-27', sessionCount: 1, pagesRead: 1, elapsedMs: 30000 },
+    { date: '2026-12-26', sessionCount: 2, pagesRead: 3, elapsedMs: 180000 }
+  ]);
+  assert.deepEqual(summarizeSessionsByDay([]), []);
 });

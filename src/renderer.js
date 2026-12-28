@@ -465,6 +465,13 @@ function renderLibrary(data) {
     });
     const menuItems = document.createElement('div');
     menuItems.className = 'book-menu-items';
+    const viewDetails = document.createElement('button');
+    viewDetails.type = 'button';
+    viewDetails.textContent = t('Ver detalhes');
+    viewDetails.addEventListener('click', () => {
+      menu.open = false;
+      showBookDetails(book);
+    });
     const categoryButton = document.createElement('button');
     categoryButton.type = 'button';
     categoryButton.textContent = t('Adicionar à categoria');
@@ -482,7 +489,7 @@ function renderLibrary(data) {
       $('#cover-error').hidden = true;
       $('#cover-dialog').showModal();
     });
-    menuItems.append(categoryButton, edit);
+    menuItems.append(viewDetails, categoryButton, edit);
     menu.append(menuButton, menuItems);
     const titleRow = document.createElement('div');
     titleRow.className = 'book-title-row';
@@ -946,30 +953,34 @@ async function renderReadingHistory(bookId, version) {
   container.textContent = t('Carregando histórico...');
   try {
     await sessionWrite.catch(() => {});
-    const sessions = await window.library.readingSessions(bookId);
+    const days = await window.library.readingSessions(bookId);
     if (version !== detailVersion || $('#detail-view').hidden) return;
     container.replaceChildren();
-    if (!sessions.length) {
+    if (!days.length) {
       const empty = document.createElement('p');
       empty.className = 'detail-history-empty';
       empty.textContent = t('Nenhuma sessão de leitura registrada.');
       container.append(empty);
       return;
     }
-    for (const session of sessions) {
+    for (const day of days) {
       const card = document.createElement('article');
       card.className = 'detail-session';
+      const header = document.createElement('div');
+      header.className = 'detail-session-header';
       const date = document.createElement('span');
       date.className = 'detail-session-date';
-      const started = new Date(session.startedAt).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' });
-      const ended = session.endedAt ? new Date(session.endedAt).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) : t('em andamento');
-      date.textContent = `${started} → ${ended}`;
+      date.textContent = new Date(`${day.date}T12:00:00`).toLocaleDateString(dateLocale(), { dateStyle: 'full' });
+      const count = document.createElement('span');
+      count.className = 'detail-session-count';
+      count.textContent = t(day.sessionCount === 1 ? '1 sessão' : '{count} sessões', { count: day.sessionCount });
+      header.append(date, count);
       const stats = document.createElement('div');
       stats.className = 'detail-session-stats';
       for (const [label, value] of [
-        [t('PÁGINAS LIDAS'), String(session.pagesRead)],
-        [t('MÉDIA POR PÁGINA'), formatDuration(session.pagesRead ? session.elapsedMs / session.pagesRead : 0)],
-        [t('TEMPO DE LEITURA'), formatDuration(session.elapsedMs)]
+        [t('PÁGINAS LIDAS'), String(day.pagesRead)],
+        [t('MÉDIA POR PÁGINA'), formatDuration(day.pagesRead ? day.elapsedMs / day.pagesRead : 0)],
+        [t('TEMPO DE LEITURA'), formatDuration(day.elapsedMs)]
       ]) {
         const item = document.createElement('div');
         const heading = document.createElement('span');
@@ -981,7 +992,7 @@ async function renderReadingHistory(bookId, version) {
         item.append(heading, text);
         stats.append(item);
       }
-      card.append(date, stats);
+      card.append(header, stats);
       container.append(card);
     }
   } catch (error) {

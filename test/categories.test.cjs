@@ -80,7 +80,8 @@ test('histórico de sessões é salvo e retornado para o livro', async () => {
   const history = await invoke('book:sessions:list', id);
   assert.equal(history.length, 1);
   assert.equal(history[0].pagesRead, 2);
-  assert.ok(history[0].endedAt);
+  assert.equal(history[0].sessionCount, 1);
+  assert.match(history[0].date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(typeof history[0].elapsedMs, 'number');
   const saved = JSON.parse(files.get(path.join('app-data', 'settings.json')));
   assert.deepEqual(saved.readingSessions[id][0].pages, [4, 5]);
