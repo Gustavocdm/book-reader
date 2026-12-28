@@ -97,18 +97,31 @@ test('persists a thumbnail separately and deletes it with the book', async () =>
 
 test('persists sessions and removes their history when a book is removed', async () => {
   const book = await addBook(new File(['%PDF-new'], 'History.pdf'));
-  const id = await startReadingSession(book.id, 1, 3, true);
-  await visitReadingPage(id, 2);
-  await visitReadingPage(id, 1);
-  await setReadingActivity(id, false);
-  await pulseReadingSession(id);
-  await endReadingSession(id);
-  const days = await readingHistory(book.id);
-  assert.equal(days.length, 1);
-  assert.equal(days[0].sessionCount, 1);
-  assert.equal(days[0].pagesRead, 2);
-  await recoverReadingSessions();
-  assert.deepEqual(await readingHistory(book.id), days);
-  await removeBook(book.id);
-  assert.deepEqual(await readingHistory(book.id), []);
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+  try {
+    const id = await startReadingSession(book.id, 1, 3, true);
+    now += 15000;
+    await visitReadingPage(id, 2);
+    await visitReadingPage(id, 1);
+    await setReadingActivity(id, false);
+    now += 60000;
+    await pulseReadingSession(id);
+    assert.deepEqual(await readingHistory(book.id), []);
+    await setReadingActivity(id, true);
+    now += 15000;
+    await endReadingSession(id);
+    const days = await readingHistory(book.id);
+    assert.equal(days.length, 1);
+    assert.equal(days[0].sessionCount, 1);
+    assert.equal(days[0].pagesRead, 2);
+    assert.equal(days[0].elapsedMs, 30000);
+    await recoverReadingSessions();
+    assert.deepEqual(await readingHistory(book.id), days);
+    await removeBook(book.id);
+    assert.deepEqual(await readingHistory(book.id), []);
+  } finally {
+    Date.now = originalNow;
+  }
 });

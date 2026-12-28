@@ -71,9 +71,11 @@ button:disabled { cursor: default; opacity: .35; }
 .note-entry p { white-space: pre-wrap; }
 .reader-screen { position: fixed; z-index: 10; inset: 0; display: flex; flex-direction: column; background: #dfe5db; }
 .reader-header, .reader-footer { display: flex; align-items: center; flex: none; background: #fff; color: #29342a; }
+.reader-screen:not(.chrome-visible) .reader-header, .reader-screen:not(.chrome-visible) .reader-footer { display: none; }
 .reader-header { height: calc(58px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); gap: 8px; }
 .reader-header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
 .reader-viewport { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 10px; text-align: center; touch-action: pan-y; }
+.reader-screen:not(.chrome-visible) .reader-viewport { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 .reader-viewport.zoomed { touch-action: pan-x pan-y; }
 .page-frame { position: relative; display: block; margin: 0 auto; background: white; box-shadow: 0 4px 20px #101c1533; }
 .page-frame canvas { display: block; }
@@ -86,6 +88,8 @@ button:disabled { cursor: default; opacity: .35; }
 .page-status { flex: 1; white-space: nowrap; font-size: 12px; }
 .selection-action { position: absolute; z-index: 12; bottom: calc(74px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 12px 18px; border: 0; border-radius: 30px; background: #486844; color: white; white-space: nowrap; box-shadow: 0 4px 16px #0004; }
 .jump-back { position: absolute; z-index: 11; bottom: calc(70px + env(safe-area-inset-bottom)); left: 12px; min-height: 44px; padding: 10px 14px; border: 1px solid #becfba; border-radius: 22px; background: #fff; color: #496c43; font-weight: 700; box-shadow: 0 3px 14px #0003; }
+.reader-screen:not(.chrome-visible) .selection-action { bottom: calc(24px + env(safe-area-inset-bottom)); }
+.reader-screen:not(.chrome-visible) .jump-back { bottom: calc(20px + env(safe-area-inset-bottom)); }
 .reader-error { position: absolute; bottom: 70px; left: 16px; right: 16px; padding: 12px; background: white; }
 .error { color: #ac5147; }
 dialog.sheet { width: min(100%, 500px); max-height: min(85dvh, 700px); overflow-y: auto; margin: auto auto 0; padding: 24px 20px calc(22px + env(safe-area-inset-bottom)); border: 0; border-radius: 20px 20px 0 0; background: #fff; color: #29342a; box-shadow: 0 -4px 28px #101c1533; }

@@ -16,6 +16,7 @@ import { renderPdfCover } from './book-covers.mjs';
 import { nativeBookFiles } from './native-files.mjs';
 import { initialLanguage, mobileTranslate } from './i18n.mjs';
 import { swipePageDirection } from './swipe.mjs';
+import { isReaderChromeTap } from './reader-chrome.mjs';
 import { searchBooks, progressPercent } from './library-view.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -38,6 +39,7 @@ let pendingQuote = '';
 let notePage = 1;
 let resizeTimer;
 let swipeStart = null;
+let chromeTapStart = null;
 let readerSession = null;
 let sessionWrite = Promise.resolve();
 let appActive = true;
@@ -99,6 +101,10 @@ function showScreen(id) {
   for (const screen of document.querySelectorAll('.screen, .reader-screen')) screen.hidden = screen.id !== id;
   $('#open-settings').hidden = id === 'reader-view';
   window.scrollTo(0, 0);
+}
+
+function setReaderChrome(visible) {
+  $('#reader-view').classList.toggle('chrome-visible', visible);
 }
 
 function message(target, text = '') {
@@ -300,7 +306,7 @@ function renderLibraryBooks() {
     const title = document.createElement('strong');
     title.textContent = item.name;
     const meta = document.createElement('small');
-    meta.textContent = pageText(item.page, item.total);
+    meta.textContent = detailProgressText(item.page, item.total);
     button.append(cover, title, meta);
     const labels = categories.filter((category) => item.categoryIds.includes(category.id));
     if (labels.length) {
@@ -413,6 +419,7 @@ function renderNotes() {
 }
 
 async function closeReader() {
+  setReaderChrome(false);
   stopReadingSession();
   jumpHistory.clear();
   updateJumpBack();
@@ -443,6 +450,7 @@ async function openReader(requestedPage) {
     if (requestedPage) await jumpTo(requestedPage, true);
     return;
   }
+  setReaderChrome(false);
   showScreen('reader-view');
   message('#reader-error');
   $('#reader-title').textContent = book.name;
@@ -798,6 +806,35 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(() => { if (pdf) renderPage(); }, 180);
 });
 const viewport = $('#reader-viewport');
+viewport.addEventListener('pointerdown', (event) => {
+  if (!pdf) return;
+  if (chromeTapStart) { chromeTapStart.multiTouch = true; return; }
+  chromeTapStart = {
+    id: event.pointerId, x: event.clientX, y: event.clientY,
+    scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft,
+    startedAt: Date.now(), multiTouch: false
+  };
+});
+viewport.addEventListener('pointerup', (event) => {
+  if (!chromeTapStart) return;
+  if (event.pointerId !== chromeTapStart.id) {
+    chromeTapStart.multiTouch = true;
+    return;
+  }
+  const start = chromeTapStart;
+  chromeTapStart = null;
+  if (!pdf || $('#reader-view').hidden || !isReaderChromeTap({
+    dx: event.clientX - start.x,
+    dy: event.clientY - start.y,
+    scrollDelta: Math.max(Math.abs(viewport.scrollTop - start.scrollTop), Math.abs(viewport.scrollLeft - start.scrollLeft)),
+    duration: Date.now() - start.startedAt,
+    multiTouch: start.multiTouch,
+    selected: !!window.getSelection()?.toString().trim(),
+    interactive: !!event.target.closest('button, a')
+  })) return;
+  setReaderChrome(!$('#reader-view').classList.contains('chrome-visible'));
+});
+viewport.addEventListener('pointercancel', () => { chromeTapStart = null; });
 viewport.addEventListener('pointerdown', (event) => {
   if (event.pointerType !== 'touch' || !pdf) return;
   if (swipeStart) { swipeStart.multiTouch = true; return; }

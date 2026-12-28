@@ -1,3 +1,5 @@
+const MIN_SESSION_MS = 30000;
+
 function settle(session, now) {
   if (session.activeSince !== null) {
     session.elapsedMs += Math.max(0, now - session.activeSince);
@@ -57,6 +59,7 @@ function recoverSessions(sessions) {
 function summarizeSessionsByDay(sessions) {
   const days = new Map();
   for (const session of sessions) {
+    if (!Number.isFinite(session.elapsedMs) || session.elapsedMs < MIN_SESSION_MS) continue;
     const started = new Date(session.startedAt);
     if (Number.isNaN(started.getTime())) continue;
     const date = `${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, '0')}-${String(started.getDate()).padStart(2, '0')}`;

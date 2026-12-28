@@ -27,6 +27,7 @@ test('mobile time and daily aggregates match the desktop model', () => {
   assert.deepEqual(summarizeSessionsByDay([mobile]), desktop.summarizeSessionsByDay([original]));
   assert.equal(mobile.elapsedMs, 25000);
   assert.deepEqual(mobile.pages, [1, 2]);
+  assert.deepEqual(summarizeSessionsByDay([mobile]), []);
 });
 
 test('an interrupted session ends at its last saved pulse, without counting background time', () => {
@@ -37,4 +38,23 @@ test('an interrupted session ends at its last saved pulse, without counting back
   assert.equal(session.elapsedMs, 15000);
   assert.equal(session.endedAt, new Date(from + 15000).toISOString());
   assert.equal(session.activeSince, null);
+  assert.deepEqual(summarizeSessionsByDay([session]), []);
+});
+
+test('30 seconds of active reading are required on mobile and desktop, even across pauses', () => {
+  const from = new Date(2026, 11, 28, 9).getTime();
+  const sessions = [];
+  for (const [id, elapsed] of [['short', 29999], ['valid', 30000]]) {
+    const session = startSession(id, 'book', 1, 10, true, from);
+    visitPage(session, id === 'short' ? 2 : 3, from + 15000);
+    changeActivity(session, false, from + 15000);
+    changeActivity(session, true, from + 60000);
+    finishSession(session, from + 60000 + elapsed - 15000);
+    sessions.push(session);
+  }
+  assert.equal(sessions[0].elapsedMs, 29999);
+  assert.equal(sessions[1].elapsedMs, 30000);
+  const expected = [{ date: '2026-12-28', sessionCount: 1, pagesRead: 2, elapsedMs: 30000 }];
+  assert.deepEqual(summarizeSessionsByDay(sessions), expected);
+  assert.deepEqual(desktop.summarizeSessionsByDay(sessions), expected);
 });

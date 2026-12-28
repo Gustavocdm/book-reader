@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeApp(locale = 'pt-BR', bookNames = ['Livro.pdf']) {
+function makeApp(locale = 'pt-BR', bookNames = ['Livro.pdf'], clock = () => Date.now()) {
   const handlers = {};
   const files = new Map();
   const mockFs = {
@@ -22,7 +22,8 @@ function makeApp(locale = 'pt-BR', bookNames = ['Livro.pdf']) {
   vm.runInNewContext(source, {
     require: (name) => name === 'electron' ? electron : name === 'node:fs/promises' ? mockFs : name === './reading-sessions' ? require('../src/reading-sessions') : require(name),
     __dirname: path.join(__dirname, '..', 'src'),
-    console, Buffer, URL, process
+    console, Buffer, URL, process,
+    Date: class extends Date { static now() { return clock(); } }
   });
   return { handlers, files };
 }
@@ -67,7 +68,8 @@ test('idioma inicial usa inglês quando o sistema não está em português', asy
 });
 
 test('histórico de sessões é salvo e retornado para o livro', async () => {
-  const { handlers, files } = makeApp();
+  let now = Date.now();
+  const { handlers, files } = makeApp('pt-BR', ['Livro.pdf'], () => now);
   const invoke = (name, ...args) => handlers[name]({}, ...args);
   const { books } = await invoke('library:choose');
   const id = books[0].id;
@@ -75,7 +77,10 @@ test('histórico de sessões é salvo e retornado para o livro', async () => {
   await invoke('book:session:visit', id, sessionId, 5);
   await invoke('book:session:visit', id, sessionId, 4);
   await invoke('book:session:activity', id, sessionId, true);
+  now += 15000;
   await invoke('book:session:pulse', id, sessionId);
+  assert.deepEqual(await invoke('book:sessions:list', id), []);
+  now += 15000;
   await invoke('book:session:end', id, sessionId);
   const history = await invoke('book:sessions:list', id);
   assert.equal(history.length, 1);

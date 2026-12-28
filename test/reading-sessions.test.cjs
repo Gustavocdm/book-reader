@@ -49,3 +49,24 @@ test('histórico agrupa por dia local e conta sessões, páginas únicas e tempo
   ]);
   assert.deepEqual(summarizeSessionsByDay([]), []);
 });
+
+test('só contabiliza sessões com pelo menos 30 segundos de leitura ativa', () => {
+  const start = new Date(2026, 11, 28, 10).getTime();
+  const short = startSession('curta', 1, 100, true, start);
+  visitPage(short, 2, start + 14000);
+  changeActivity(short, false, start + 15000);
+  changeActivity(short, true, start + 60000);
+  finishSession(short, start + 74999);
+  assert.equal(short.elapsedMs, 29999);
+  assert.deepEqual(summarizeSessionsByDay([short]), []);
+
+  const valid = startSession('valida', 2, 100, true, start + 100000);
+  visitPage(valid, 3, start + 115000);
+  finishSession(valid, start + 130000);
+  assert.deepEqual(summarizeSessionsByDay([short, valid]), [{
+    date: '2026-12-28',
+    sessionCount: 1,
+    pagesRead: 2,
+    elapsedMs: 30000
+  }]);
+});

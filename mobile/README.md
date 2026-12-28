@@ -25,10 +25,10 @@ Para gerar um PDF pequeno de duas páginas para testes manuais, execute `node sc
 ## O que já funciona
 
 - Importar PDFs escolhidos pelo seletor de arquivos do aparelho; no Android o app cria **Documentos/Entrelinhas** no armazenamento compartilhado e copia os PDFs para lá, com leitura offline por blocos. Livros importados na versão anterior são migrados automaticamente quando a nova versão abre (a cópia original só é removida após a migração terminar).
-- Biblioteca com busca por título e miniaturas da primeira página dos PDFs, ficha do livro com páginas e percentual de progresso, remoção e notas por livro (seleção de texto por toque; PDFs digitalizados precisam de OCR).
+- Biblioteca com busca por título, miniaturas da primeira página e percentual de progresso nos cartões; ficha do livro com páginas e percentual, remoção e notas por livro (seleção de texto por toque; PDFs digitalizados precisam de OCR).
 - Categorias criadas no app, associação de um livro a várias categorias e filtros combináveis na biblioteca.
-- Histórico diário na ficha do livro: sessões, páginas distintas, tempo de leitura com o app ativo e média por página. Começa a registrar dados após a instalação desta versão; sessões anteriores não podem ser reconstruídas apenas do progresso salvo.
-- Leitura com rolagem, botões de páginas e zoom, deslizar horizontalmente para virar páginas quando não há zoom, salto para página e links internos do PDF. Depois de um salto por número, nota ou link, aparece **Voltar à página**; virar a página normalmente dispensa o retorno.
+- Histórico diário na ficha do livro: apenas sessões com pelo menos 30 segundos de leitura ativa contam nas sessões, páginas distintas, tempo e média por página. Começa a registrar dados após a instalação desta versão; sessões anteriores não podem ser reconstruídas apenas do progresso salvo.
+- Leitura com rolagem, botões de páginas e zoom, deslizar horizontalmente para virar páginas quando não há zoom, salto para página e links internos do PDF. O topo e o rodapé de navegação começam ocultos: toque na página para mostrá-los ou escondê-los. Depois de um salto por número, nota ou link, aparece **Voltar à página**; virar a página normalmente dispensa o retorno.
 - Tema claro/escuro, português/inglês e botão Voltar do Android.
 - PDF.js lê trechos do arquivo por demanda, sem converter o PDF inteiro em um único `ArrayBuffer`. PDFs muito grandes ainda dependem do espaço disponível e devem ser testados em aparelhos reais.
 

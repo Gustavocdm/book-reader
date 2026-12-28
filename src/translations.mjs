@@ -131,6 +131,7 @@ const english = {
   'Escreva uma nota com até 5000 caracteres.': 'Write a note of up to 5000 characters.',
   'Histórico de leitura': 'Reading history',
   'O tempo é contado enquanto a janela de leitura está ativa. Páginas revisitadas contam apenas uma vez por dia.': 'Time is counted while the reading window is active. Revisiting a page counts only once per day.',
+  'Só sessões com pelo menos 30 segundos de leitura ativa entram no histórico.': 'Only sessions with at least 30 seconds of active reading appear in the history.',
   'Carregando histórico...': 'Loading history...',
   'Nenhuma sessão de leitura registrada.': 'No reading sessions recorded.',
   '1 sessão': '1 session',
