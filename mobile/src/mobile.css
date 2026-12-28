@@ -1,4 +1,5 @@
 @import 'pdfjs-dist/web/pdf_viewer.css';
+@import '../../src/jri.css';
 
 :root { font-family: Inter, "Segoe UI", sans-serif; color: #29342a; background: #f6f7f2; color-scheme: light; }
 :root[data-theme="dark"] { color: #e7eee5; background: #1e2520; color-scheme: dark; }
@@ -77,6 +78,8 @@ button:disabled { cursor: default; opacity: .35; }
 .reader-viewport { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 10px; text-align: center; touch-action: pan-y; }
 .reader-screen:not(.chrome-visible) .reader-viewport { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 .reader-viewport.zoomed { touch-action: pan-x pan-y; }
+.reader-viewport.jri-mode { overflow: hidden; padding: 0; text-align: left; touch-action: pan-y; }
+.reader-screen:not(.chrome-visible) .reader-viewport.jri-mode { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 .page-frame { position: relative; display: block; margin: 0 auto; background: white; box-shadow: 0 4px 20px #101c1533; }
 .page-frame canvas { display: block; }
 .page-frame .textLayer { position: absolute; inset: 0; text-align: initial; }

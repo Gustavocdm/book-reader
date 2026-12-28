@@ -3,6 +3,7 @@ import { resolveLanguage, translate } from '../../src/translations.mjs';
 const english = {
   'Seus PDFs no seu aparelho.': 'Your PDFs on your device.',
   'Adicionar PDFs': 'Add PDFs',
+  'Adicionar PDFs e JRI': 'Add PDFs and JRI',
   'Sua biblioteca começa aqui': 'Your library starts here',
   'Escolha PDFs do seu aparelho para ler sem internet.': 'Choose PDFs from your device to read offline.',
   'Continuar leitura': 'Continue reading',
@@ -21,6 +22,9 @@ const english = {
   'Não foi possível salvar a nota.': 'Could not save the note.',
   'O PDF precisa ter texto selecionável para criar notas.': 'The PDF needs selectable text to add notes.',
   'Selecione um arquivo PDF válido.': 'Choose a valid PDF file.',
+  'Selecione um arquivo PDF ou JRI válido.': 'Choose a valid PDF or JRI file.',
+  'Não foi possível abrir este livro.': 'Could not open this book.',
+  'Não foi possível converter este PDF.': 'Could not convert this PDF.',
   'Aguarde a página carregar.': 'Wait for the page to load.',
   'Abrir página {page}': 'Open page {page}',
   'Excluir': 'Delete',

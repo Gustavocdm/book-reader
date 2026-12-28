@@ -13,7 +13,6 @@ let rebuildMenu = () => {};
 const t = (key, params) => translate(key, params);
 const getLanguage = () => settings.language || (/^pt(?:-|_|$)/i.test(app.getLocale()) ? 'pt' : 'en');
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-const coverDir = () => path.join(app.getPath('userData'), 'covers');
 const bookId = (file) => crypto.createHash('sha256').update(file).digest('hex');
 
 async function saveSettings() {
@@ -44,11 +43,13 @@ async function listBooks() {
   if (!settings.folder) return { folder: null, books: [], categories: settings.categories };
   try {
     const entries = await fs.readdir(settings.folder, { withFileTypes: true });
-    const books = entries.filter((entry) => entry.isFile() && path.extname(entry.name).toLowerCase() === '.pdf')
+    const books = entries.filter((entry) => entry.isFile() && ['.pdf', '.jri'].includes(path.extname(entry.name).toLowerCase()))
       .map((entry) => {
         const file = path.join(settings.folder, entry.name);
         const id = bookId(file);
-        return { id, name: entry.name.slice(0, -4), cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null, progress: settings.progress[id] || null, categoryIds: settings.bookCategories[id] || [] };
+        return { id, name: entry.name.slice(0, -4), format: path.extname(file).slice(1).toLowerCase(),
+          cover: settings.covers[id] ? pathToFileURL(settings.covers[id]).href : null,
+          progress: settings.progress[id] || null, categoryIds: settings.bookCategories[id] || [] };
       })
       .sort((a, b) => (b.progress?.lastOpened || '').localeCompare(a.progress?.lastOpened || '') || a.name.localeCompare(b.name, getLanguage() === 'en' ? 'en' : 'pt-BR', { numeric: true }));
     return { folder: settings.folder, books, categories: settings.categories };
@@ -60,22 +61,9 @@ async function listBooks() {
 async function findBook(id) {
   if (!settings.folder || !/^[a-f0-9]{64}$/.test(id)) throw new Error(t('Livro inválido.'));
   const entries = await fs.readdir(settings.folder, { withFileTypes: true });
-  const entry = entries.find((item) => item.isFile() && path.extname(item.name).toLowerCase() === '.pdf' && bookId(path.join(settings.folder, item.name)) === id);
+  const entry = entries.find((item) => item.isFile() && ['.pdf', '.jri'].includes(path.extname(item.name).toLowerCase()) && bookId(path.join(settings.folder, item.name)) === id);
   if (!entry) throw new Error(t('Livro não encontrado. Atualize a biblioteca.'));
   return path.join(settings.folder, entry.name);
-}
-
-async function saveCover(id, data) {
-  await findBook(id);
-  if (data.length > 10 * 1024 * 1024) throw new Error(t('A imagem deve ter no máximo 10 MB.'));
-  const png = data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  const jpg = data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
-  if (!png && !jpg) throw new Error(t('Escolha uma imagem JPG ou PNG válida.'));
-  await fs.mkdir(coverDir(), { recursive: true });
-  const target = path.join(coverDir(), `${id}.${png ? 'png' : 'jpg'}`);
-  await fs.writeFile(target, data);
-  settings.covers[id] = target;
-  await saveSettings();
 }
 
 app.whenReady().then(async () => {
@@ -212,6 +200,21 @@ ipcMain.handle('library:choose', async () => {
   return listBooks();
 });
 ipcMain.handle('book:read', async (_event, id) => new Uint8Array(await fs.readFile(await findBook(id))));
+ipcMain.handle('book:convert:save', async (_event, id, bytes) => {
+  const source = await findBook(id);
+  if (path.extname(source).toLowerCase() !== '.pdf') throw new Error(t('Apenas PDFs podem ser convertidos.'));
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 200 * 1024 * 1024 ||
+    Buffer.from(bytes.subarray(0, 5)).toString() !== 'JRI1\n') throw new Error(t('Arquivo JRI inválido.'));
+  const target = path.join(path.dirname(source), `${path.basename(source, path.extname(source))}.jri`);
+  try { await fs.writeFile(target, bytes, { flag: 'wx' }); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error(t('Já existe um arquivo JRI para este livro.'));
+    throw error;
+  }
+  settings.bookCategories[bookId(target)] = [...(settings.bookCategories[id] || [])];
+  await saveSettings();
+  return listBooks();
+});
 ipcMain.handle('book:notes:list', async (_event, id) => {
   await findBook(id);
   return [...(settings.notes[id] || [])].reverse();
@@ -300,30 +303,4 @@ ipcMain.handle('book:progress', async (_event, id, page, total, opened) => {
   const previous = settings.progress[id];
   settings.progress[id] = { page, total, lastOpened: opened ? new Date().toISOString() : previous?.lastOpened || null };
   await saveSettings();
-});
-ipcMain.handle('cover:choose', async (_event, id) => {
-  const result = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Imagens', extensions: ['jpg', 'jpeg', 'png'] }] });
-  if (!result.canceled && result.filePaths[0]) await saveCover(id, await fs.readFile(result.filePaths[0]));
-  return listBooks();
-});
-ipcMain.handle('cover:url', async (_event, id, input) => {
-  await findBook(id);
-  let url;
-  try { url = new URL(input); } catch { throw new Error(t('Informe uma URL válida.')); }
-  if (!['https:', 'http:'].includes(url.protocol)) throw new Error(t('Use uma URL HTTP ou HTTPS.'));
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(t('Não foi possível baixar a imagem.'));
-  if (Number(response.headers.get('content-length')) > 10 * 1024 * 1024) throw new Error(t('A imagem deve ter no máximo 10 MB.'));
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > 10 * 1024 * 1024) { await reader.cancel(); throw new Error(t('A imagem deve ter no máximo 10 MB.')); }
-    chunks.push(Buffer.from(value));
-  }
-  await saveCover(id, Buffer.concat(chunks));
-  return listBooks();
 });

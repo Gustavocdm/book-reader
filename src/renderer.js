@@ -7,12 +7,15 @@ import { createJumpHistory } from './jump-navigation.mjs';
 import { pageDirectionForKey } from './reader-keys.mjs';
 import { fitPageScale, renderPageScale } from './fit-page.mjs';
 import { destinationPage, hasIndexHeading, indexEntryPage } from './pdf-index.mjs';
+import { convertPdfToJri, decodeJri, encodeJri } from './jri.mjs';
+import { mountJri } from './jri-reader.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
 let library = { books: [], folder: null, categories: [] };
 let selectedBook = null;
 let pdf = null;
+let jriReader = null;
 let pageNumber = 1;
 let renderVersion = 0;
 let libraryVersion = 0;
@@ -212,6 +215,7 @@ function getPreview(book) {
 }
 
 async function loadPreview(book) {
+  if (book.format === 'jri') throw new Error('JRI não precisa de prévia PDF.');
   let document;
   try {
     const data = await window.library.readBook(book.id);
@@ -421,7 +425,7 @@ function renderLibrary(data) {
     lastOpened.className = 'last-opened';
     lastOpened.textContent = book.progress?.lastOpened ? t('Última abertura: {date}', { date: new Date(book.progress.lastOpened).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('Nunca lido');
     updateProgressLabel(progress, book.progress?.page || 0, book.progress?.total);
-    if (!book.cover || !book.progress?.total) makeThumbnail(book, cover, version, progress);
+    if (book.format !== 'jri' && (!book.cover || !book.progress?.total)) makeThumbnail(book, cover, version, progress);
     cover.addEventListener('click', () => openBook(book));
     const info = document.createElement('div');
     info.className = 'book-info';
@@ -430,7 +434,7 @@ function renderLibrary(data) {
     title.title = book.name;
     const details = document.createElement('div');
     details.className = 'book-details';
-    details.textContent = t('DOCUMENTO PDF');
+    details.textContent = t(book.format === 'jri' ? 'DOCUMENTO JRI' : 'DOCUMENTO PDF');
     const menu = document.createElement('details');
     menu.className = 'book-menu';
     const menuButton = document.createElement('summary');
@@ -444,6 +448,7 @@ function renderLibrary(data) {
       contextMenu.className = 'book-menu-items book-context-menu';
       contextMenu.setAttribute('role', 'menu');
       for (const original of menuItems.querySelectorAll('button')) {
+        if (original.hidden) continue;
         const option = document.createElement('button');
         option.type = 'button';
         option.textContent = original.textContent;
@@ -479,17 +484,15 @@ function renderLibrary(data) {
       menu.open = false;
       openBookCategories(book);
     });
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.textContent = t('Alterar capa');
-    edit.addEventListener('click', () => {
+    const convert = document.createElement('button');
+    convert.type = 'button';
+    convert.textContent = t('Converter para JRI');
+    convert.hidden = book.format === 'jri';
+    convert.addEventListener('click', () => {
       menu.open = false;
-      selectedBook = book;
-      $('#cover-url').value = '';
-      $('#cover-error').hidden = true;
-      $('#cover-dialog').showModal();
+      convertBook(book);
     });
-    menuItems.append(viewDetails, categoryButton, edit);
+    menuItems.append(viewDetails, categoryButton, convert);
     menu.append(menuButton, menuItems);
     const titleRow = document.createElement('div');
     titleRow.className = 'book-title-row';
@@ -609,6 +612,8 @@ function showBookDetails(book) {
 function renderBookDetails(book) {
   const version = ++detailVersion;
   $('#detail-title').textContent = book.name;
+  $('.detail-type').textContent = t(book.format === 'jri' ? 'DOCUMENTO JRI' : 'DOCUMENTO PDF');
+  $('#detail-audio').hidden = book.format === 'jri';
   const cover = $('#detail-cover');
   const fallback = document.createElement('span');
   fallback.textContent = book.name;
@@ -636,7 +641,7 @@ function renderBookDetails(book) {
     label.textContent = t('Sem categoria');
     categories.append(label);
   }
-  if (!book.cover || !book.progress?.total) {
+  if (book.format !== 'jri' && (!book.cover || !book.progress?.total)) {
     getPreview(book).then((preview) => {
       if (version !== detailVersion || $('#detail-view').hidden) return;
       updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
@@ -652,10 +657,11 @@ function renderBookDetails(book) {
 }
 
 function updateBookSidebarProgress() {
-  if (!pdf || !currentBook) return;
-  const percent = Math.round(pageNumber / pdf.numPages * 100);
+  if ((!pdf && !jriReader) || !currentBook) return;
+  const total = pdf?.numPages || jriReader.total;
+  const percent = Math.round(pageNumber / total * 100);
   $('#book-sidebar-percent').textContent = `${percent}%`;
-  $('#book-sidebar-progress-text').textContent = t('Página {page} de {total}', { page: pageNumber, total: pdf.numPages });
+  $('#book-sidebar-progress-text').textContent = t('Página {page} de {total}', { page: pageNumber, total });
   $('#book-sidebar-progress-bar').firstElementChild.style.width = `${percent}%`;
   $('#book-sidebar-progress-bar').setAttribute('aria-valuenow', String(percent));
   for (const button of $('#book-sidebar-notes').querySelectorAll('.book-sidebar-note')) {
@@ -677,6 +683,28 @@ function readerAvailableSize() {
   const width = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = view.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - extra;
   return { width, height };
+}
+
+async function convertBook(book) {
+  if (!window.confirm(t('Converter “{name}” para JRI? O PDF original será mantido. Texto e imagens serão ajustados para leitura, mas tabelas podem perder a disposição e PDFs sem texto exigem OCR.', { name: book.name }))) return;
+  let document;
+  const message = $('#message');
+  message.hidden = false;
+  try {
+    const data = await window.library.readBook(book.id);
+    document = await pdfjs.getDocument({ data }).promise;
+    const converted = await convertPdfToJri(pdfjs, document, book.name, () => window.document.createElement('canvas'),
+      (page, total) => { message.textContent = t('Convertendo página {page} de {total}...', { page, total }); });
+    const bytes = await encodeJri(converted);
+    await window.library.saveConvertedBook(book.id, bytes);
+    await refresh();
+    message.textContent = t('Arquivo JRI criado ao lado do PDF.');
+    message.hidden = false;
+  } catch (error) {
+    showError(error);
+  } finally {
+    if (document) await document.destroy();
+  }
 }
 
 function fitReaderPage() {
@@ -1152,6 +1180,12 @@ function playNarration() {
 
 async function openBook(book, asAudiobook = false) {
   const version = ++renderVersion;
+  stopReadingSession();
+  if (jriReader) { jriReader.destroy(); jriReader = null; }
+  $('#reader-scroll').classList.toggle('jri-mode', book.format === 'jri');
+  $('#jri-view').hidden = book.format !== 'jri';
+  $('#reader-page-frame').hidden = book.format === 'jri';
+  $('#audio-toggle').hidden = book.format === 'jri';
   hideNoteMenu();
   pendingNote = null;
   if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
@@ -1175,6 +1209,37 @@ async function openBook(book, asAudiobook = false) {
   if (pdf) { await pdf.destroy(); pdf = null; }
   try {
     const data = await window.library.readBook(book.id);
+    if (book.format === 'jri') {
+      const converted = await decodeJri(data);
+      if (version !== renderVersion) return;
+      currentBook = book;
+      let opened = false;
+      let lastPage = 0;
+      let lastTotal = 0;
+      jriReader = mountJri($('#jri-view'), converted, {
+        page: book.progress?.page || 1, total: book.progress?.total || 0,
+        onPage: (page, total) => {
+          if (version !== renderVersion || !jriReader) return;
+          pageNumber = page;
+          $('#page-info').textContent = `${page} / ${total}`;
+          $('#previous').disabled = page <= 1;
+          $('#next').disabled = page >= total;
+          $('#book-sidebar-jump-page').max = String(total);
+          updateBookSidebarProgress();
+          if (opened && lastPage === page && lastTotal === total) return;
+          const justOpened = !opened;
+          recordSessionPage(book.id, page, total, justOpened);
+          opened = true;
+          lastPage = page;
+          lastTotal = total;
+          progressWrite = progressWrite.catch(() => {}).then(() => window.library.saveProgress(book.id, page, total, justOpened));
+        }
+      });
+      $('#book-sidebar-jump-page').disabled = false;
+      $('#book-sidebar-jump-form button').disabled = false;
+      loadBookSidebarNotes(book.id);
+      return;
+    }
     const loaded = await pdfjs.getDocument({ data }).promise;
     if (version !== renderVersion) { await loaded.destroy(); return; }
     pdf = loaded;
@@ -1346,6 +1411,10 @@ async function renderPage(opened = false) {
 
 let rendering = false;
 async function turnPage(direction, manual = true, asJump = false) {
+  if (jriReader) {
+    if (!asJump) clearJumpBack();
+    return jriReader.goTo(jriReader.page + direction);
+  }
   if (!pdf || rendering || pageNumber + direction < 1 || pageNumber + direction > pdf.numPages) return false;
   if (!asJump) clearJumpBack();
   const resumeAudio = manual && (audioState === 'playing' || audioState === 'loading');
@@ -1363,6 +1432,15 @@ async function turnPage(direction, manual = true, asJump = false) {
 }
 
 async function jumpToPage(target) {
+  if (jriReader) {
+    const origin = jriReader.page;
+    if (!jriReader.goTo(target)) return false;
+    if (target !== origin) {
+      jumpHistory.record(origin, target);
+      updateJumpBackUi();
+    }
+    return true;
+  }
   if (!pdf || rendering || !Number.isSafeInteger(target) || target < 1 || target > pdf.numPages) return false;
   if (target === pageNumber) return true;
   const origin = pageNumber;
@@ -1393,6 +1471,10 @@ function goHome() {
   $('#detail-view').hidden = true;
   $('#library-view').hidden = false;
   if (pdf) { pdf.destroy(); pdf = null; }
+  if (jriReader) { jriReader.destroy(); jriReader = null; }
+  $('#reader-scroll').classList.remove('jri-mode');
+  $('#jri-view').hidden = true;
+  $('#reader-page-frame').hidden = false;
   currentBook = null;
   Promise.allSettled([progressWrite, sessionWrite]).then(refresh);
 }
@@ -1525,7 +1607,7 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); }
-  if ($('#reader-view').hidden || !pdf || document.querySelector('dialog[open]') ||
+  if ($('#reader-view').hidden || (!pdf && !jriReader) || document.querySelector('dialog[open]') ||
     !$('#note-context-menu').hidden || !$('#sidebar-note-context-menu').hidden) return;
   const direction = pageDirectionForKey(event);
   if (!direction) return;
@@ -1543,14 +1625,14 @@ $('#detail-back').addEventListener('click', goHome);
 $('#book-sidebar-back').addEventListener('click', goHome);
 $('#book-sidebar-page').addEventListener('click', () => $('#reader-scroll').focus({ preventScroll: true }));
 $('#book-sidebar-start').addEventListener('click', () => {
-  if (!pdf) return;
+  if (!pdf && !jriReader) return;
   jumpToPage(1);
 });
 $('#book-sidebar-jump-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = $('#book-sidebar-jump-page');
   const target = Number(input.value);
-  if (!pdf || !Number.isSafeInteger(target) || target < 1 || target > pdf.numPages) {
+  if ((!pdf && !jriReader) || !Number.isSafeInteger(target) || target < 1 || target > (pdf?.numPages || jriReader.total)) {
     input.focus();
     input.reportValidity();
     return;
@@ -1599,19 +1681,6 @@ if (window.speechSynthesis) {
 $('#home-button').addEventListener('click', () => { activeCategories.clear(); expandedSidebarCategory = null; goHome(); renderLibrary(library); });
 $('#previous').addEventListener('click', () => turnPage(-1));
 $('#next').addEventListener('click', () => turnPage(1));
-$('#close-dialog').addEventListener('click', () => closeDialog($('#cover-dialog')));
-$('#upload-cover').addEventListener('click', async () => {
-  try { const data = await window.library.chooseCover(selectedBook.id); closeDialog($('#cover-dialog')); renderLibrary(data); }
-  catch (error) { $('#cover-error').textContent = error.message; $('#cover-error').hidden = false; }
-});
-$('#cover-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
-  try { const data = await window.library.coverFromUrl(selectedBook.id, $('#cover-url').value); closeDialog($('#cover-dialog')); renderLibrary(data); }
-  catch (error) { $('#cover-error').textContent = error.message; $('#cover-error').hidden = false; }
-  finally { button.disabled = false; }
-});
 $('#add-category').addEventListener('click', () => {
   $('#category-name').value = '';
   $('#new-category-error').hidden = true;

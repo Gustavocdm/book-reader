@@ -3,9 +3,10 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 export const BOOK_FOLDER = 'Entrelinhas';
 const CHUNK_SIZE = 192 * 1024;
 
-export function bookFilePath(name, id) {
+export function bookFilePath(name, id, format = 'pdf') {
   const safe = name.normalize('NFC').replace(/[^\p{L}\p{N} ()_-]+/gu, ' ').trim().slice(0, 80) || 'Livro';
-  return `${BOOK_FOLDER}/${safe}-${id}.pdf`;
+  if (!['pdf', 'jri'].includes(format)) throw new Error('Unsupported book format');
+  return `${BOOK_FOLDER}/${safe}-${id}.${format}`;
 }
 
 function encode(bytes) {
@@ -38,7 +39,7 @@ export function createNativeBookFiles(fs, directory = Directory.Documents) {
     },
     async store(file, id, name) {
       await this.ensureFolder();
-      const path = bookFilePath(name, id);
+      const path = bookFilePath(name, id, /\.jri$/i.test(file.name) ? 'jri' : 'pdf');
       try {
         for (let offset = 0; offset < file.size; offset += CHUNK_SIZE) {
           const bytes = new Uint8Array(await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer());

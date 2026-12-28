@@ -17,7 +17,7 @@
     <main>
       <section id="library-view" class="screen">
         <div class="section-heading"><span class="eyebrow" data-i18n="SUA COLEÇÃO">SUA COLEÇÃO</span><h1 data-i18n="Minha biblioteca">Minha biblioteca</h1><p data-i18n="Seus PDFs no seu aparelho.">Seus PDFs no seu aparelho.</p></div>
-        <div class="library-actions"><label for="add-files" class="primary-button">＋ <span data-i18n="Adicionar PDFs">Adicionar PDFs</span></label><input id="add-files" type="file" accept=".pdf,application/pdf" multiple hidden><p id="folder-hint" class="muted" hidden data-i18n="Pasta dos livros: Documentos/Entrelinhas">Pasta dos livros: Documentos/Entrelinhas</p></div>
+        <div class="library-actions"><label for="add-files" class="primary-button">＋ <span data-i18n="Adicionar PDFs e JRI">Adicionar PDFs e JRI</span></label><input id="add-files" type="file" accept=".pdf,.jri,application/pdf" multiple hidden><p id="folder-hint" class="muted" hidden data-i18n="Pasta dos livros: Documentos/Entrelinhas">Pasta dos livros: Documentos/Entrelinhas</p></div>
         <label class="library-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg><input id="book-search" type="search" enterkeyhint="search" placeholder="Buscar na biblioteca..." data-i18n-placeholder="Buscar na biblioteca..." aria-label="Buscar na biblioteca" data-i18n-aria-label="Buscar na biblioteca"></label>
         <div class="category-heading"><span class="eyebrow" data-i18n="SUAS CATEGORIAS">SUAS CATEGORIAS</span><button id="add-category" type="button" class="category-add" data-i18n-aria-label="Criar categoria" aria-label="Criar categoria">＋</button></div>
         <div id="category-filters" class="category-filters" aria-label="Categorias" data-i18n-aria-label="Categorias"></div>
@@ -30,15 +30,16 @@
       </section>
       <section id="detail-view" class="screen" hidden>
         <button id="detail-back" class="back-button" type="button">← <span data-i18n="Biblioteca">Biblioteca</span></button>
-        <div class="detail-hero"><div class="detail-cover">e.</div><div><span class="eyebrow" data-i18n="DOCUMENTO PDF">DOCUMENTO PDF</span><h1 id="detail-title"></h1><p id="detail-progress"></p></div></div>
+        <div class="detail-hero"><div class="detail-cover">e.</div><div><span id="detail-type" class="eyebrow" data-i18n="DOCUMENTO PDF">DOCUMENTO PDF</span><h1 id="detail-title"></h1><p id="detail-progress"></p></div></div>
         <div class="detail-category-row"><div id="detail-categories" class="book-categories"></div><button id="edit-book-categories" type="button" class="category-edit" data-i18n="Adicionar à categoria">Adicionar à categoria</button></div>
         <div class="detail-actions"><button id="detail-read" type="button" class="primary-button" data-i18n="Continuar leitura">Continuar leitura</button><button id="detail-remove" type="button" class="text-danger" data-i18n="Remover livro">Remover livro</button></div>
+        <button id="detail-convert" type="button" class="category-edit" data-i18n="Converter para JRI">Converter para JRI</button><p id="detail-convert-status" class="muted" role="status" hidden></p>
         <section class="detail-notes"><h2 data-i18n="Minhas notas">Minhas notas</h2><div id="detail-notes-list"></div></section>
         <section class="detail-history" aria-labelledby="detail-history-title"><h2 id="detail-history-title" data-i18n="Histórico de leitura">Histórico de leitura</h2><p class="muted" data-i18n="O tempo é contado enquanto o leitor está ativo. Páginas revisitadas contam apenas uma vez por dia.">O tempo é contado enquanto o leitor está ativo. Páginas revisitadas contam apenas uma vez por dia.</p><p class="muted" data-i18n="Só sessões com pelo menos 30 segundos de leitura ativa entram no histórico.">Só sessões com pelo menos 30 segundos de leitura ativa entram no histórico.</p><div id="detail-sessions"></div></section>
       </section>
       <section id="reader-view" class="reader-screen" hidden>
         <header class="reader-header"><button id="reader-back" type="button" class="icon-button" aria-label="Voltar" data-i18n-aria-label="Voltar">←</button><strong id="reader-title"></strong><button id="reader-notes" type="button" class="icon-button" aria-label="Minhas notas" data-i18n-aria-label="Minhas notas">▤</button></header>
-        <div id="reader-viewport" class="reader-viewport"><div id="page-frame" class="page-frame"><canvas id="pdf-canvas"></canvas><div id="text-layer" class="textLayer"></div><div id="pdf-links" class="pdf-links"></div></div></div>
+        <div id="reader-viewport" class="reader-viewport"><div id="page-frame" class="page-frame"><canvas id="pdf-canvas"></canvas><div id="text-layer" class="textLayer"></div><div id="pdf-links" class="pdf-links"></div></div><div id="jri-view" class="jri-host" hidden></div></div>
         <button id="add-selection-note" type="button" class="selection-action" hidden data-i18n="Anotar trecho">Anotar trecho</button>
         <button id="jump-back" type="button" class="jump-back" hidden></button>
         <p id="reader-error" class="reader-error error" role="alert" hidden></p>

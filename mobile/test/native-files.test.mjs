@@ -25,3 +25,22 @@ test('creates a public folder, stores and reads a PDF in bounded chunks', async 
   await store.remove(path);
   assert.equal(files.size, 0);
 });
+
+test('stores a converted JRI beside PDFs with a distinct extension', async () => {
+  const files = new Map();
+  const fs = {
+    checkPermissions: async () => ({ publicStorage: 'granted' }),
+    mkdir: async () => {},
+    writeFile: async ({ path, data }) => { files.set(path, Buffer.from(data, 'base64')); },
+    appendFile: async ({ path, data }) => { files.set(path, Buffer.concat([files.get(path), Buffer.from(data, 'base64')])); },
+    stat: async ({ path }) => ({ size: files.get(path).length }),
+    readFile: async ({ path, offset, length }) => ({ data: files.get(path).subarray(offset, offset + length).toString('base64') }),
+    deleteFile: async ({ path }) => { files.delete(path); }
+  };
+  const store = createNativeBookFiles(fs, 'DOCUMENTS');
+  const contents = new TextEncoder().encode('JRI1\nbook content');
+  const file = new File([contents], 'Book.jri');
+  const path = await store.store(file, 'converted', 'Book');
+  assert.equal(path, bookFilePath('Book', 'converted', 'jri'));
+  assert.deepEqual(await store.read(path, 0, contents.length), contents);
+});

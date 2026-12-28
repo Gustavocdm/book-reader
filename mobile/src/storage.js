@@ -129,16 +129,19 @@ export async function saveBookCover(id, image) {
   await finished;
 }
 
-export async function addBook(file, nativeFiles = null) {
+export async function addBook(file, nativeFiles = null, extra = {}) {
+  const format = /\.jri$/i.test(file.name) ? 'jri' : 'pdf';
   const book = {
     id: crypto.randomUUID(),
-    name: file.name.replace(/\.pdf$/i, ''),
+    name: file.name.replace(/\.(pdf|jri)$/i, ''),
+    format,
     size: file.size,
     addedAt: new Date().toISOString(),
     lastOpened: null,
     page: 1,
     total: null,
-    categoryIds: [],
+    categoryIds: extra.categoryIds || [],
+    convertedFrom: extra.convertedFrom || null,
     notes: []
   };
   if (nativeFiles) book.filePath = await nativeFiles.store(file, book.id, book.name);

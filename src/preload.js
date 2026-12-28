@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('library', {
   list: () => ipcRenderer.invoke('library:list'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   readBook: (id) => ipcRenderer.invoke('book:read', id),
+  saveConvertedBook: (id, bytes) => ipcRenderer.invoke('book:convert:save', id, bytes),
   listNotes: (id) => ipcRenderer.invoke('book:notes:list', id),
   addNote: (id, page, quote, content, anchor) => ipcRenderer.invoke('book:notes:add', id, page, quote, content, anchor),
   removeNote: (id, noteId) => ipcRenderer.invoke('book:notes:remove', id, noteId),
@@ -18,7 +19,5 @@ contextBridge.exposeInMainWorld('library', {
   sessionPulse: (id, sessionId) => ipcRenderer.invoke('book:session:pulse', id, sessionId),
   endSession: (id, sessionId) => ipcRenderer.invoke('book:session:end', id, sessionId),
   createCategory: (name) => ipcRenderer.invoke('category:create', name),
-  setCategories: (id, categoryIds) => ipcRenderer.invoke('book:categories', id, categoryIds),
-  chooseCover: (id) => ipcRenderer.invoke('cover:choose', id),
-  coverFromUrl: (id, url) => ipcRenderer.invoke('cover:url', id, url)
+  setCategories: (id, categoryIds) => ipcRenderer.invoke('book:categories', id, categoryIds)
 });

@@ -18,6 +18,8 @@ import { initialLanguage, mobileTranslate } from './i18n.mjs';
 import { swipePageDirection } from './swipe.mjs';
 import { isReaderChromeTap } from './reader-chrome.mjs';
 import { searchBooks, progressPercent } from './library-view.mjs';
+import { convertPdfToJri, decodeJri, encodeJri } from '../../src/jri.mjs';
+import { mountJri } from '../../src/jri-reader.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const $ = (selector) => document.querySelector(selector);
@@ -28,6 +30,7 @@ const deviceFiles = Capacitor.getPlatform() === 'android' ? nativeBookFiles : nu
 const jumpHistory = createJumpHistory();
 let book = null;
 let pdf = null;
+let jriReader = null;
 let loadingTask = null;
 let pageNumber = 1;
 let scaleFactor = 1;
@@ -90,7 +93,7 @@ function applyPreferences() {
 function updateJumpBack() {
   const previous = jumpHistory.previousPage;
   const button = $('#jump-back');
-  button.hidden = !pdf || previous === null || !$('#add-selection-note').hidden;
+  button.hidden = (!pdf && !jriReader) || previous === null || !$('#add-selection-note').hidden;
   if (previous !== null) {
     button.textContent = t('Voltar à página {page}', { page: previous });
     button.setAttribute('aria-label', button.textContent);
@@ -301,7 +304,7 @@ function renderLibraryBooks() {
     button.type = 'button';
     const cover = document.createElement('span');
     cover.className = 'book-cover';
-    cover.textContent = 'e.';
+    cover.textContent = item.format === 'jri' ? 'j.' : 'e.';
     cover.dataset.bookId = item.id;
     const title = document.createElement('strong');
     title.textContent = item.name;
@@ -322,6 +325,7 @@ function renderLibraryBooks() {
     }
     button.addEventListener('click', () => openDetail(item));
     grid.append(button);
+    if (item.format === 'jri') continue;
     if (coverObserver) {
       coverItems.set(cover, item);
       coverObserver.observe(cover);
@@ -357,12 +361,17 @@ function renderDetailCategories() {
 function openDetail(item) {
   book = item;
   $('#detail-title').textContent = item.name;
+  const type = $('#detail-type');
+  type.dataset.i18n = item.format === 'jri' ? 'DOCUMENTO JRI' : 'DOCUMENTO PDF';
+  type.textContent = t(type.dataset.i18n);
   $('#detail-progress').textContent = detailProgressText(item.page, item.total);
   renderDetailCategories();
   const detailCover = $('.detail-cover');
-  detailCover.textContent = 'e.';
+  detailCover.textContent = item.format === 'jri' ? 'j.' : 'e.';
   detailCover.dataset.bookId = item.id;
-  showBookCover(detailCover, item);
+  if (item.format !== 'jri') showBookCover(detailCover, item);
+  $('#detail-convert').hidden = item.format === 'jri';
+  message('#detail-convert-status');
   renderNotes();
   showScreen('detail-view');
   renderReadingHistory(item.id);
@@ -421,6 +430,8 @@ function renderNotes() {
 async function closeReader() {
   setReaderChrome(false);
   stopReadingSession();
+  scaleFactor = 1;
+  $('#reader-viewport').classList.remove('zoomed');
   jumpHistory.clear();
   updateJumpBack();
   openToken++;
@@ -435,17 +446,20 @@ async function closeReader() {
   const oldPdf = pdf;
   pdf = null;
   if (oldPdf) await oldPdf.destroy();
+  if (jriReader) { jriReader.destroy(); jriReader = null; }
+  $('#reader-viewport').classList.remove('jri-mode');
+  $('#jri-view').hidden = true;
   $('#page-frame').hidden = true;
   $('#add-selection-note').hidden = true;
 }
 
 function showReaderError() {
-  message('#reader-error', t('Não foi possível abrir este PDF.'));
+  message('#reader-error', t(book?.format === 'jri' ? 'Não foi possível abrir este livro.' : 'Não foi possível abrir este PDF.'));
   $('#jump-open').textContent = '';
 }
 
 async function openReader(requestedPage) {
-  if (pdf) {
+  if (pdf || jriReader) {
     showScreen('reader-view');
     if (requestedPage) await jumpTo(requestedPage, true);
     return;
@@ -457,6 +471,52 @@ async function openReader(requestedPage) {
   $('#jump-open').textContent = t('Aguarde...');
   await closeReader();
   const currentToken = ++openToken;
+  if (book.format === 'jri') {
+    try {
+      const saved = book.filePath && deviceFiles
+        ? await deviceFiles.read(book.filePath, 0, await deviceFiles.size(book.filePath))
+        : await getBookFile(book.id).then((file) => file.arrayBuffer());
+      const converted = await decodeJri(saved);
+      if (openToken !== currentToken) return;
+      $('#reader-viewport').classList.add('jri-mode');
+      $('#jri-view').hidden = false;
+      $('#zoom-in').hidden = $('#zoom-out').hidden = true;
+      let opened = false;
+      let lastPage = 0;
+      let lastTotal = 0;
+      let jriSave = Promise.resolve();
+      jriReader = mountJri($('#jri-view'), converted, {
+        page: requestedPage || book.page || 1, total: book.total || 0,
+        onPage: (page, total) => {
+          if (openToken !== currentToken || !jriReader) return;
+          pageNumber = page;
+          updatePageStatus();
+          if (opened && lastPage === page && lastTotal === total) return;
+          const justOpened = !opened;
+          opened = true;
+          lastPage = page;
+          lastTotal = total;
+          book = { ...book, page, total, lastOpened: new Date().toISOString() };
+          const snapshot = book;
+          jriSave = jriSave.catch(() => {}).then(() => saveBook(snapshot));
+          jriSave.catch((error) => message('#reader-error', error.message));
+          if (justOpened) {
+            const session = { id: null, bookId: book.id, active: sessionActive() };
+            readerSession = session;
+            queueSession(async () => { session.id = await startReadingSession(session.bookId, page, total, session.active); });
+          } else {
+            const session = readerSession;
+            if (session) queueSession(() => session.id ? visitReadingPage(session.id, page) : undefined);
+          }
+        }
+      });
+    } catch (error) {
+      if (openToken === currentToken) message('#reader-error', t('Não foi possível abrir este livro.'));
+      console.error('Unable to open JRI:', error);
+    }
+    return;
+  }
+  $('#zoom-in').hidden = $('#zoom-out').hidden = false;
   const source = book.filePath && deviceFiles
     ? { size: await deviceFiles.size(book.filePath), read: (begin, end) => deviceFiles.read(book.filePath, begin, end) }
     : await getBookFile(book.id);
@@ -490,9 +550,10 @@ async function openReader(requestedPage) {
 }
 
 function updatePageStatus() {
-  $('#jump-open').textContent = pageText(pageNumber, pdf?.numPages);
-  $('#previous-page').disabled = !pdf || pageNumber <= 1;
-  $('#next-page').disabled = !pdf || pageNumber >= pdf.numPages;
+  const total = pdf?.numPages || jriReader?.total;
+  $('#jump-open').textContent = pageText(pageNumber, total);
+  $('#previous-page').disabled = !total || pageNumber <= 1;
+  $('#next-page').disabled = !total || pageNumber >= total;
 }
 
 async function renderLinks(page, viewport, token) {
@@ -583,6 +644,15 @@ async function renderPage() {
 }
 
 async function jumpTo(target, recordJump = false) {
+  if (jriReader) {
+    if (target === jriReader.page) return;
+    if (!Number.isSafeInteger(target) || target < 1 || target > jriReader.total) return;
+    if (recordJump) jumpHistory.record(jriReader.page, target);
+    else jumpHistory.clear();
+    updateJumpBack();
+    jriReader.goTo(target);
+    return;
+  }
   if (!pdf || target < 1 || target > pdf.numPages || target === pageNumber) return;
   if (recordJump) jumpHistory.record(pageNumber, target);
   else jumpHistory.clear();
@@ -602,7 +672,8 @@ async function jumpTo(target, recordJump = false) {
 
 function selectionQuote() {
   const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !$('#text-layer').contains(selection.anchorNode) || !$('#text-layer').contains(selection.focusNode)) return '';
+  const layer = jriReader ? $('#jri-view') : $('#text-layer');
+  if (!selection || selection.isCollapsed || !layer.contains(selection.anchorNode) || !layer.contains(selection.focusNode)) return '';
   return selection.toString().trim().slice(0, 2000);
 }
 
@@ -613,7 +684,7 @@ function showSelectionAction() {
 }
 
 function openNoteDialog() {
-  if (!pdf) return;
+  if (!pdf && !jriReader) return;
   notePage = pageNumber;
   pendingQuote = selectionQuote() || pendingQuote;
   $('#selected-page').textContent = pageText(notePage);
@@ -629,14 +700,48 @@ $('#add-files').addEventListener('change', async (event) => {
   const files = [...event.target.files];
   event.target.value = '';
   for (const file of files) {
-    if (!/\.pdf$/i.test(file.name) || !file.size) {
-      message('#library-error', t('Selecione um arquivo PDF válido.'));
+    if (!/\.(pdf|jri)$/i.test(file.name) || !file.size) {
+      message('#library-error', t('Selecione um arquivo PDF ou JRI válido.'));
       continue;
     }
-    try { await addBook(file, deviceFiles); }
-    catch { message('#library-error', t('Não foi possível salvar o arquivo. Verifique o espaço livre no aparelho.')); }
+    try {
+      if (/\.jri$/i.test(file.name)) await decodeJri(await file.arrayBuffer());
+      await addBook(file, deviceFiles);
+    } catch (error) {
+      message('#library-error', /\.jri$/i.test(file.name) ? t('Arquivo JRI inválido.') :
+        t('Não foi possível salvar o arquivo. Verifique o espaço livre no aparelho.'));
+      console.error('Unable to import book:', error);
+    }
   }
   await refreshBooks();
+});
+$('#detail-convert').addEventListener('click', async () => {
+  const sourceBook = book;
+  if (!sourceBook || sourceBook.format === 'jri') return;
+  if (!confirm(t('Converter “{name}” para JRI? O PDF original será mantido. Texto e imagens serão ajustados para leitura, mas tabelas podem perder a disposição e PDFs sem texto exigem OCR.', { name: sourceBook.name }))) return;
+  const button = $('#detail-convert');
+  button.disabled = true;
+  let document;
+  try {
+    if ((await listBooks()).some((item) => item.convertedFrom === sourceBook.id)) throw new Error(t('Já existe um arquivo JRI para este livro.'));
+    const source = sourceBook.filePath && deviceFiles
+      ? { size: await deviceFiles.size(sourceBook.filePath), read: (begin, end) => deviceFiles.read(sourceBook.filePath, begin, end) }
+      : await getBookFile(sourceBook.id);
+    const task = pdfjs.getDocument({ range: createRangeTransport(pdfjs, source), disableStream: true, disableAutoFetch: true });
+    document = await task.promise;
+    const converted = await convertPdfToJri(pdfjs, document, sourceBook.name, () => window.document.createElement('canvas'),
+      (page, total) => message('#detail-convert-status', t('Convertendo página {page} de {total}...', { page, total })));
+    const bytes = await encodeJri(converted);
+    const file = new File([bytes], `${sourceBook.name}.jri`, { type: 'application/octet-stream' });
+    await addBook(file, deviceFiles, { convertedFrom: sourceBook.id, categoryIds: sourceBook.categoryIds });
+    await refreshBooks();
+    message('#detail-convert-status', t('Arquivo JRI criado ao lado do PDF.'));
+  } catch (error) {
+    message('#detail-convert-status', t(error.message || 'Não foi possível converter este PDF.'));
+  } finally {
+    if (document) await document.destroy();
+    button.disabled = false;
+  }
 });
 $('#book-search').addEventListener('input', renderLibraryBooks);
 $('#detail-back').addEventListener('click', () => { book = null; showScreen('library-view'); refreshBooks(); });
@@ -741,8 +846,8 @@ function zoom(direction) {
 $('#zoom-in').addEventListener('click', () => zoom(1));
 $('#zoom-out').addEventListener('click', () => zoom(-1));
 $('#jump-open').addEventListener('click', () => {
-  if (!pdf) return;
-  $('#jump-page').max = String(pdf.numPages);
+  if (!pdf && !jriReader) return;
+  $('#jump-page').max = String(pdf?.numPages || jriReader.total);
   $('#jump-page').value = String(pageNumber);
   showDialog('#jump-dialog');
 });
@@ -754,6 +859,8 @@ $('#jump-form').addEventListener('submit', (event) => {
 $('#reader-notes').addEventListener('click', () => { renderNotes(); showDialog('#notes-dialog'); });
 $('#text-layer').addEventListener('touchend', () => setTimeout(showSelectionAction, 150));
 $('#text-layer').addEventListener('mouseup', showSelectionAction);
+$('#jri-view').addEventListener('touchend', () => setTimeout(showSelectionAction, 150));
+$('#jri-view').addEventListener('mouseup', showSelectionAction);
 $('#add-selection-note').addEventListener('click', openNoteDialog);
 $('#note-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -807,7 +914,7 @@ window.addEventListener('resize', () => {
 });
 const viewport = $('#reader-viewport');
 viewport.addEventListener('pointerdown', (event) => {
-  if (!pdf) return;
+  if (!pdf && !jriReader) return;
   if (chromeTapStart) { chromeTapStart.multiTouch = true; return; }
   chromeTapStart = {
     id: event.pointerId, x: event.clientX, y: event.clientY,
@@ -823,7 +930,7 @@ viewport.addEventListener('pointerup', (event) => {
   }
   const start = chromeTapStart;
   chromeTapStart = null;
-  if (!pdf || $('#reader-view').hidden || !isReaderChromeTap({
+  if ((!pdf && !jriReader) || $('#reader-view').hidden || !isReaderChromeTap({
     dx: event.clientX - start.x,
     dy: event.clientY - start.y,
     scrollDelta: Math.max(Math.abs(viewport.scrollTop - start.scrollTop), Math.abs(viewport.scrollLeft - start.scrollLeft)),
@@ -836,7 +943,7 @@ viewport.addEventListener('pointerup', (event) => {
 });
 viewport.addEventListener('pointercancel', () => { chromeTapStart = null; });
 viewport.addEventListener('pointerdown', (event) => {
-  if (event.pointerType !== 'touch' || !pdf) return;
+  if (event.pointerType !== 'touch' || (!pdf && !jriReader)) return;
   if (swipeStart) { swipeStart.multiTouch = true; return; }
   swipeStart = {
     id: event.pointerId, x: event.clientX, y: event.clientY,
