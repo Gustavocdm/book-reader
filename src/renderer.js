@@ -1,6 +1,7 @@
 import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import { toggleCategory, selectSidebarCategory, filterBooks } from './category-filter.mjs';
 import { translate } from './translations.mjs';
+import { findNarratablePage } from './audiobook.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -31,6 +32,30 @@ let language = 'pt';
 let preferences = { language: 'pt', startupMode: 'fullscreen', theme: 'light' };
 const t = (key, params) => translate(key, language, params);
 const dateLocale = () => language === 'pt' ? 'pt-BR' : 'en-US';
+let audioState = 'stopped';
+let audioToken = 0;
+let audioFoundText = false;
+let audioStatusKey = 'Pronto para ouvir.';
+
+function updateAudioUi() {
+  const supported = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  $('#audio-play').textContent = t(audioState === 'paused' ? 'Continuar' : audioState === 'playing' ? 'Pausar' : 'Reproduzir');
+  $('#audio-play').disabled = !pdf || !supported || audioState === 'loading';
+  $('#audio-stop').disabled = audioState === 'stopped';
+  $('#audio-status').textContent = t(supported ? audioStatusKey : 'Narração não disponível neste sistema.', { page: pageNumber });
+}
+
+function refreshVoices() {
+  if (!window.speechSynthesis) return;
+  const select = $('#audio-voice');
+  const selected = select.value || localStorage.getItem('entrelinhas:audio-voice') || '';
+  const defaultVoice = new Option(t('Voz padrão do sistema'), '');
+  select.replaceChildren(defaultVoice);
+  for (const voice of window.speechSynthesis.getVoices()) {
+    select.add(new Option(`${voice.name} (${voice.lang})`, voice.voiceURI));
+  }
+  select.value = Array.from(select.options).some((option) => option.value === selected) ? selected : '';
+}
 
 function applyLanguage(value) {
   language = value;
@@ -42,6 +67,8 @@ function applyLanguage(value) {
   }
   renderedCategoryIds = '';
   renderLibrary(library);
+  refreshVoices();
+  updateAudioUi();
 }
 
 function closeDialog(dialog) {
@@ -708,8 +735,100 @@ async function makeThumbnail(book, cover, version, progress) {
   } catch { /* Keep the title as a fallback for unreadable PDFs. */ }
 }
 
-async function openBook(book) {
+function stopNarration(status = 'Narração interrompida.') {
+  ++audioToken;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  audioState = 'stopped';
+  audioStatusKey = status;
+  updateAudioUi();
+}
+
+function speakChunk(chunks, index, token) {
+  if (token !== audioToken || !pdf) return;
+  if (index >= chunks.length) {
+    continueNarration(token);
+    return;
+  }
+  const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
+  const voice = window.speechSynthesis.getVoices().find((item) => item.voiceURI === $('#audio-voice').value);
+  if (voice) utterance.voice = voice;
+  utterance.rate = Number($('#audio-speed').value);
+  utterance.onend = () => {
+    if (token === audioToken && audioState === 'playing') speakChunk(chunks, index + 1, token);
+  };
+  utterance.onerror = (event) => {
+    if (token === audioToken && event.error !== 'canceled' && event.error !== 'interrupted') stopNarration('Não foi possível narrar esta página.');
+  };
+  window.speechSynthesis.speak(utterance);
+}
+
+function continueNarration(token) {
+  if (token !== audioToken || !pdf) return;
+  if (pageNumber >= pdf.numPages) {
+    stopNarration('Narração concluída.');
+    return;
+  }
+  narratePage(token, pageNumber + 1);
+}
+
+async function narratePage(token, fromPage = pageNumber) {
+  if (token !== audioToken || !pdf) return;
+  const current = pdf;
+  audioState = 'loading';
+  audioStatusKey = 'Procurando texto para narrar...';
+  updateAudioUi();
+  try {
+    const lastPage = Math.min(current.numPages, fromPage + 14);
+    const result = await findNarratablePage(current, fromPage);
+    if (token !== audioToken || current !== pdf) return;
+    if (result) {
+      if (result.number !== pageNumber) {
+        rendering = true;
+        pageNumber = result.number;
+        try { await renderPage(); } finally { rendering = false; }
+        if (token !== audioToken || current !== pdf) return;
+      }
+      audioFoundText = true;
+      audioState = 'playing';
+      audioStatusKey = 'Narrando página {page}';
+      updateAudioUi();
+      speakChunk(result.chunks, 0, token);
+      return;
+    }
+    stopNarration(audioFoundText && lastPage === current.numPages
+      ? 'Narração concluída.'
+      : 'Não foi encontrado texto nas próximas páginas. PDFs digitalizados precisam de OCR.');
+  } catch (error) {
+    if (token === audioToken) {
+      console.error('Não foi possível extrair o texto do PDF:', error);
+      stopNarration('Não foi possível extrair o texto desta página.');
+    }
+  }
+}
+
+function playNarration() {
+  if (!pdf || !window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    audioStatusKey = 'Narração não disponível neste sistema.';
+    updateAudioUi();
+    return;
+  }
+  if (audioState === 'paused') {
+    window.speechSynthesis.resume();
+    audioState = 'playing';
+    audioStatusKey = 'Narrando página {page}';
+    updateAudioUi();
+    return;
+  }
+  stopNarration('Carregando texto...');
+  audioFoundText = false;
+  narratePage(audioToken);
+}
+
+async function openBook(book, asAudiobook = false) {
   const version = ++renderVersion;
+  stopNarration('Pronto para ouvir.');
+  $('#audio-panel').hidden = true;
+  $('#audio-toggle').setAttribute('aria-expanded', 'false');
   ++detailVersion;
   detailBookId = null;
   $('#library-view').hidden = true;
@@ -728,6 +847,12 @@ async function openBook(book) {
     currentBook = book;
     pageNumber = Math.min(book.progress?.page || 1, pdf.numPages);
     await renderPage(true);
+    updateAudioUi();
+    if (asAudiobook && version === renderVersion) {
+      $('#audio-panel').hidden = false;
+      $('#audio-toggle').setAttribute('aria-expanded', 'true');
+      playNarration();
+    }
   } catch (error) {
     if (version !== renderVersion) return;
     $('#reader-error').textContent = t('Não foi possível abrir este PDF. {error}', { error: error.message || '' });
@@ -765,15 +890,27 @@ async function renderPage(opened = false) {
 }
 
 let rendering = false;
-async function turnPage(direction) {
-  if (!pdf || rendering || pageNumber + direction < 1 || pageNumber + direction > pdf.numPages) return;
+async function turnPage(direction, manual = true) {
+  if (!pdf || rendering || pageNumber + direction < 1 || pageNumber + direction > pdf.numPages) return false;
+  const resumeAudio = manual && (audioState === 'playing' || audioState === 'loading');
+  if (manual && audioState !== 'stopped') stopNarration('Pronto para ouvir.');
   rendering = true;
   pageNumber += direction;
-  try { await renderPage(); } catch (error) { console.error(error); } finally { rendering = false; }
+  try {
+    await renderPage();
+    if (resumeAudio) playNarration();
+    return true;
+  } catch (error) {
+    console.error(error);
+    return false;
+  } finally { rendering = false; }
 }
 
 function goHome() {
   ++renderVersion;
+  stopNarration('Pronto para ouvir.');
+  $('#audio-panel').hidden = true;
+  $('#audio-toggle').setAttribute('aria-expanded', 'false');
   stopReadingSession();
   ++detailVersion;
   detailBookId = null;
@@ -802,6 +939,36 @@ $('#detail-read').addEventListener('click', () => {
   const book = library.books.find((item) => item.id === detailBookId);
   if (book) openBook(book);
 });
+$('#detail-audio').addEventListener('click', () => {
+  const book = library.books.find((item) => item.id === detailBookId);
+  if (book) openBook(book, true);
+});
+$('#audio-toggle').addEventListener('click', () => {
+  const panel = $('#audio-panel');
+  panel.hidden = !panel.hidden;
+  $('#audio-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+  updateAudioUi();
+});
+$('#audio-play').addEventListener('click', () => {
+  if (audioState === 'playing') {
+    window.speechSynthesis.pause();
+    audioState = 'paused';
+    audioStatusKey = 'Narração pausada.';
+    updateAudioUi();
+  } else playNarration();
+});
+$('#audio-stop').addEventListener('click', () => stopNarration());
+$('#audio-voice').addEventListener('change', (event) => {
+  localStorage.setItem('entrelinhas:audio-voice', event.target.value);
+  if (audioState !== 'stopped') stopNarration('Voz alterada. Pressione Reproduzir.');
+});
+$('#audio-speed').addEventListener('change', () => {
+  if (audioState !== 'stopped') stopNarration('Velocidade alterada. Pressione Reproduzir.');
+});
+if (window.speechSynthesis) {
+  window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+  refreshVoices();
+}
 $('#home-button').addEventListener('click', () => { activeCategories.clear(); expandedSidebarCategory = null; goHome(); renderLibrary(library); });
 $('#previous').addEventListener('click', () => turnPage(-1));
 $('#next').addEventListener('click', () => turnPage(1));

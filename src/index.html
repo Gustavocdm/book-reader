@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="categories.css">
   <link rel="stylesheet" href="details.css">
   <link rel="stylesheet" href="dark.css">
+  <link rel="stylesheet" href="audiobook.css">
 </head>
 <body>
   <div class="app">
@@ -35,7 +36,11 @@
         </div>
       </section>
       <section id="reader-view" hidden>
-        <header class="reader-header"><button id="back" class="text-button">← &nbsp; <span data-i18n="Biblioteca">Biblioteca</span></button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior" data-i18n-aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página" data-i18n-aria-label="Próxima página">→</button></div></header>
+        <header class="reader-header"><button id="back" class="text-button">← &nbsp; <span data-i18n="Biblioteca">Biblioteca</span></button><strong id="reader-title"></strong><div class="reader-controls"><button id="previous" class="icon-button" aria-label="Página anterior" data-i18n-aria-label="Página anterior">←</button><span id="page-info"></span><button id="next" class="icon-button" aria-label="Próxima página" data-i18n-aria-label="Próxima página">→</button><button id="audio-toggle" type="button" class="audio-toggle" aria-expanded="false" aria-controls="audio-panel"><span aria-hidden="true">♪</span> <span data-i18n="Audiobook">Audiobook</span></button></div></header>
+        <div id="audio-panel" class="audio-panel" hidden>
+          <div class="audio-actions"><button id="audio-play" type="button" class="primary" data-i18n="Reproduzir">Reproduzir</button><button id="audio-stop" type="button" class="outline" data-i18n="Parar">Parar</button><span id="audio-status" class="audio-status" role="status" aria-live="polite"></span></div>
+          <div class="audio-settings"><label for="audio-voice" data-i18n="Voz">Voz</label><select id="audio-voice"><option value="" data-i18n="Voz padrão do sistema">Voz padrão do sistema</option></select><label for="audio-speed" data-i18n="Velocidade">Velocidade</label><select id="audio-speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
+        </div>
         <div id="reader-scroll" class="reader-scroll"><canvas id="page-canvas"></canvas><p id="reader-error" class="reader-error" hidden></p></div>
       </section>
       <section id="detail-view" hidden>
@@ -53,7 +58,7 @@
             <p id="detail-last-opened" class="detail-value"></p>
             <div class="detail-label" data-i18n="CATEGORIAS">CATEGORIAS</div>
             <div id="detail-categories" class="book-categories"></div>
-            <button id="detail-read" class="primary detail-read"><span data-i18n="Ler livro">Ler livro</span> →</button>
+            <div class="detail-actions"><button id="detail-read" class="primary detail-read"><span data-i18n="Ler livro">Ler livro</span> →</button><button id="detail-audio" class="outline detail-read" data-i18n="Ouvir livro">Ouvir livro</button></div>
           </div>
         </div>
         <section class="detail-history" aria-labelledby="detail-history-title">

@@ -17,6 +17,8 @@ Para desenvolver com reinicialização automática quando os arquivos em `src/` 
 
 Na primeira execução, selecione uma pasta contendo PDFs. A biblioteca lista os arquivos diretamente nessa pasta (não em subpastas); use o botão de atualização para detectar alterações. Clique na capa para ler e use as setas para navegar entre as páginas.
 
+No leitor, abra **Audiobook** para ouvir o texto do PDF com uma voz instalada no sistema. Há controles para reproduzir, pausar, parar, escolher a voz e ajustar a velocidade. A narração avança pelas páginas automaticamente e pode ser iniciada diretamente na ficha do livro pelo botão **Ouvir livro**. PDFs digitalizados sem texto selecionável precisam de OCR, ainda não disponível no aplicativo. A qualidade das vozes depende das vozes instaladas no computador.
+
 Em **Arquivo → Configurações** (ou `Ctrl+,` no Windows), há três abas: **Biblioteca** (pasta dos PDFs), **Idioma** (português ou inglês) e **Exibição** (modo de abertura e tema normal/escuro). Na primeira execução, o idioma acompanha o sistema se for português; para outros idiomas, o padrão é inglês. Idioma e tema mudam imediatamente; o modo janela, maximizado ou tela cheia é aplicado na próxima abertura. As preferências são salvas localmente.
 
 Em **Alterar capa**, escolha um JPG/PNG do computador ou informe a URL direta de uma imagem JPG/PNG. As capas personalizadas e a pasta selecionada são armazenadas nos dados locais do aplicativo, sem modificar os PDFs. A primeira página é usada como prévia quando não há capa personalizada.

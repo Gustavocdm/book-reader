@@ -1,0 +1,18 @@
+#reader-view:not([hidden]) { display: flex; flex-direction: column; height: 100vh; }
+#reader-view .reader-header { flex: 0 0 76px; }
+#reader-view .reader-scroll { flex: 1 1 auto; min-height: 0; height: auto; }
+.audio-toggle { margin-left: 12px; padding: 9px 12px; border: 1px solid #dfe6dc; border-radius: 7px; background: #fff; color: #607b58; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.audio-toggle[aria-expanded="true"] { background: #eef2eb; border-color: #a5b69e; }
+.audio-panel { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 28px; padding: 15px 35px; background: #f4f6f1; border-bottom: 1px solid #e2e8df; }
+.audio-actions, .audio-settings { display: flex; align-items: center; gap: 10px; }
+.audio-actions .primary, .audio-actions .outline { padding: 9px 15px; }
+.audio-status { max-width: 330px; color: #72806e; font-size: 12px; }
+.audio-settings label { color: #75836f; font-size: 12px; font-weight: 600; }
+.audio-settings select { max-width: 190px; padding: 8px; border: 1px solid #dfe6dc; border-radius: 6px; background: #fff; color: #3c4c38; font: 12px "Segoe UI", sans-serif; }
+.detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.detail-actions .outline { border-color: #b9c9b4; }
+html[data-theme="dark"] .audio-panel { background: #28322a; border-color: #405043; }
+html[data-theme="dark"] .audio-toggle, html[data-theme="dark"] .audio-settings select { background: #28322a; border-color: #405043; color: #c7e0c1; }
+html[data-theme="dark"] .audio-toggle[aria-expanded="true"] { background: #39483b; }
+html[data-theme="dark"] .audio-status, html[data-theme="dark"] .audio-settings label { color: #acbaaa; }
+@media (max-width: 1000px) { .audio-panel { padding: 12px 22px; } .audio-settings select { max-width: 140px; } }
