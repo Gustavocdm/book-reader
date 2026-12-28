@@ -5,7 +5,7 @@ import { findNarratablePage } from './audiobook.mjs';
 import { resolveNoteAnchor } from './note-anchors.mjs';
 import { createJumpHistory } from './jump-navigation.mjs';
 import { pageDirectionForKey } from './reader-keys.mjs';
-import { fitPageScale } from './fit-page.mjs';
+import { fitPageScale, renderPageScale } from './fit-page.mjs';
 import { destinationPage, hasIndexHeading, indexEntryPage } from './pdf-index.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
@@ -666,17 +666,23 @@ function updateBookSidebarProgress() {
   }
 }
 
-function fitReaderPage() {
-  const wrapper = $('#reader-page');
-  if (wrapper.hidden || $('#reader-view').hidden) return;
+function readerAvailableSize() {
   const view = $('#reader-scroll');
   const style = getComputedStyle(view);
   const jumpBack = $('#reader-jump-back');
   const error = $('#reader-error');
-  const extra = (jumpBack.hidden ? 0 : jumpBack.offsetHeight + parseFloat(style.rowGap)) +
-    (error.hidden ? 0 : error.offsetHeight + parseFloat(style.rowGap));
+  const gap = parseFloat(style.rowGap) || 0;
+  const extra = (jumpBack.hidden ? 0 : jumpBack.offsetHeight + gap) +
+    (error.hidden ? 0 : error.offsetHeight + gap);
   const width = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = view.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - extra;
+  return { width, height };
+}
+
+function fitReaderPage() {
+  const wrapper = $('#reader-page');
+  if (wrapper.hidden || $('#reader-view').hidden) return;
+  const { width, height } = readerAvailableSize();
   const pageWidth = parseFloat(wrapper.style.width);
   const pageHeight = parseFloat(wrapper.style.height);
   const scale = fitPageScale(pageWidth, pageHeight, width, height);
@@ -1277,7 +1283,9 @@ async function renderPage(opened = false) {
   const targetPage = pageNumber;
   const page = await current.getPage(targetPage);
   if (current !== pdf || targetPage !== pageNumber) return;
-  const viewport = page.getViewport({ scale: 1.5 });
+  const base = page.getViewport({ scale: 1 });
+  const available = readerAvailableSize();
+  const viewport = page.getViewport({ scale: renderPageScale(base.width, base.height, available.width, available.height) });
   const canvas = $('#page-canvas');
   const layer = $('#page-text-layer');
   const wrapper = $('#reader-page');
