@@ -24,7 +24,18 @@ const english = {
   'Aguarde a página carregar.': 'Wait for the page to load.',
   'Abrir página {page}': 'Open page {page}',
   'Excluir': 'Delete',
-  'Aguarde...': 'Please wait...'
+  'Aguarde...': 'Please wait...',
+  'Voltar à página {page}': 'Back to page {page}',
+  'Pasta dos livros: Documentos/Entrelinhas': 'Book folder: Documents/Entrelinhas',
+  'Não foi possível acessar a pasta Documentos/Entrelinhas.': 'Could not access the Documents/Entrelinhas folder.',
+  'Não foi possível abrir a biblioteca.': 'Could not open the library.',
+  'Preparando a pasta de livros...': 'Preparing the book folder...',
+  'Migrando {name} para Documentos/Entrelinhas...': 'Moving {name} to Documents/Entrelinhas...',
+  'Não foi possível remover o livro. Confira o arquivo na pasta.': 'Could not remove the book. Check the file in the folder.',
+  'O tempo é contado enquanto o leitor está ativo. Páginas revisitadas contam apenas uma vez por dia.': 'Time is counted while the reader is active. Revisiting a page counts only once per day.',
+  'Não foi possível registrar a sessão de leitura.': 'Could not record the reading session.',
+  'Categorias': 'Categories',
+  'Nenhum livro nas categorias selecionadas.': 'No books in the selected categories.'
 };
 
 export const initialLanguage = () => resolveLanguage(localStorage.getItem('entrelinhas-mobile:language'), navigator.language);
