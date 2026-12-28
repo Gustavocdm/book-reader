@@ -4,6 +4,9 @@ import { translate } from './translations.mjs';
 import { findNarratablePage } from './audiobook.mjs';
 import { resolveNoteAnchor } from './note-anchors.mjs';
 import { createJumpHistory } from './jump-navigation.mjs';
+import { pageDirectionForKey } from './reader-keys.mjs';
+import { fitPageScale } from './fit-page.mjs';
+import { destinationPage, hasIndexHeading, indexEntryPage } from './pdf-index.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -46,6 +49,7 @@ let hoveredNotePin = null;
 let viewedNote = null;
 let sidebarNoteMenuSelection = null;
 const jumpHistory = createJumpHistory();
+let readerFit = 1;
 
 function updateAudioUi() {
   const supported = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
@@ -655,10 +659,35 @@ function updateBookSidebarProgress() {
   }
 }
 
+function fitReaderPage() {
+  const wrapper = $('#reader-page');
+  if (wrapper.hidden || $('#reader-view').hidden) return;
+  const view = $('#reader-scroll');
+  const style = getComputedStyle(view);
+  const jumpBack = $('#reader-jump-back');
+  const error = $('#reader-error');
+  const extra = (jumpBack.hidden ? 0 : jumpBack.offsetHeight + parseFloat(style.rowGap)) +
+    (error.hidden ? 0 : error.offsetHeight + parseFloat(style.rowGap));
+  const width = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const height = view.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - extra;
+  const pageWidth = parseFloat(wrapper.style.width);
+  const pageHeight = parseFloat(wrapper.style.height);
+  const scale = fitPageScale(pageWidth, pageHeight, width, height);
+  if (!scale) return;
+  readerFit = scale;
+  const frame = $('#reader-page-frame');
+  frame.style.width = `${pageWidth * scale}px`;
+  frame.style.height = `${pageHeight * scale}px`;
+  wrapper.style.transform = `scale(${scale})`;
+}
+
+new ResizeObserver(fitReaderPage).observe($('#reader-scroll'));
+
 function updateJumpBackUi() {
   const previous = jumpHistory.previousPage;
   $('#reader-jump-back').hidden = previous === null;
   if (previous !== null) $('#reader-jump-back-action').textContent = t('Voltar à página {page}', { page: previous });
+  fitReaderPage();
 }
 
 function clearJumpBack() {
@@ -750,7 +779,6 @@ async function loadBookSidebarNotes(bookId) {
         if (pageNumber !== note.page && !await jumpToPage(note.page)) return;
         const pin = Array.from($('#page-note-markers').querySelectorAll('.page-note-pin'))
           .find((item) => item.dataset.noteId === note.id);
-        pin?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         pin?.focus({ preventScroll: true });
       });
       button.addEventListener('contextmenu', (event) => {
@@ -805,6 +833,8 @@ function renderNoteMarkers() {
   const layer = $('#page-text-layer');
   const text = layer.textContent;
   const bounds = wrapper.getBoundingClientRect();
+  const x = (clientX) => (clientX - bounds.left) / readerFit;
+  const y = (clientY) => (clientY - bounds.top) / readerFit;
   let unlocated = 0;
   for (const note of currentNotes.filter((item) => item.page === pageNumber)) {
     const anchor = resolveNoteAnchor(text, note);
@@ -814,10 +844,10 @@ function renderNoteMarkers() {
       const highlight = document.createElement('div');
       highlight.className = 'page-note-highlight';
       highlight.dataset.noteId = note.id;
-      highlight.style.left = `${rect.left - bounds.left}px`;
-      highlight.style.top = `${rect.top - bounds.top}px`;
-      highlight.style.width = `${rect.width}px`;
-      highlight.style.height = `${rect.height}px`;
+      highlight.style.left = `${x(rect.left)}px`;
+      highlight.style.top = `${y(rect.top)}px`;
+      highlight.style.width = `${rect.width / readerFit}px`;
+      highlight.style.height = `${rect.height / readerFit}px`;
       markers.append(highlight);
     }
     const last = rects.at(-1);
@@ -826,10 +856,10 @@ function renderNoteMarkers() {
     pin.className = 'page-note-pin';
     pin.dataset.noteId = note.id;
     pin.textContent = '✎';
-    const afterText = last ? last.right - bounds.left + 2 : wrapper.clientWidth - 29;
+    const afterText = last ? x(last.right) + 2 : wrapper.clientWidth - 29;
     const fitsBeside = afterText <= wrapper.clientWidth - 25;
     pin.style.left = `${fitsBeside ? afterText : wrapper.clientWidth - 29}px`;
-    const top = last ? (fitsBeside ? last.top : last.bottom + 2) - bounds.top : 20 + unlocated++ * 31;
+    const top = last ? y(fitsBeside ? last.top : last.bottom) + (fitsBeside ? 0 : 2) : 20 + unlocated++ * 31;
     pin.style.top = `${Math.max(0, Math.min(wrapper.clientHeight - 25, top))}px`;
     pin.title = `${t('Página {page}', { page: note.page })}: ${note.content}`;
     pin.setAttribute('aria-label', pin.title);
@@ -1110,6 +1140,8 @@ async function openBook(book, asAudiobook = false) {
   if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
   $('#page-text-layer').replaceChildren();
   $('#reader-page').hidden = true;
+  $('#reader-page-frame').style.width = '0px';
+  $('#reader-page-frame').style.height = '0px';
   stopNarration('Pronto para ouvir.');
   $('#audio-panel').hidden = true;
   $('#audio-toggle').setAttribute('aria-expanded', 'false');
@@ -1152,6 +1184,82 @@ async function openBook(book, asAudiobook = false) {
   }
 }
 
+async function renderPageIndex(page, viewport, textDivs, current, sourcePage) {
+  const links = $('#page-index-links');
+  links.replaceChildren();
+  const addLink = (left, top, right, bottom, target) => {
+    if (target === sourcePage || right <= left || bottom <= top) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'page-index-link';
+    button.style.left = `${Math.max(0, left)}px`;
+    button.style.top = `${Math.max(0, top)}px`;
+    button.style.width = `${Math.min(viewport.width, right) - Math.max(0, left)}px`;
+    button.style.height = `${Math.min(viewport.height, bottom) - Math.max(0, top)}px`;
+    if (parseFloat(button.style.width) <= 0 || parseFloat(button.style.height) <= 0) return;
+    button.title = t('Ir para página {page}', { page: target });
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => {
+      if (current === pdf && pageNumber === sourcePage) jumpToPage(target);
+    });
+    links.append(button);
+  };
+  let annotations = [];
+  try { annotations = await page.getAnnotations({ intent: 'display' }); }
+  catch (error) { console.warn('Não foi possível ler os links desta página:', error); }
+  if (current !== pdf || sourcePage !== pageNumber) return;
+  const linkedRects = [];
+  for (const annotation of annotations) {
+    if (annotation.subtype !== 'Link' || !annotation.dest || !annotation.rect) continue;
+    let target;
+    try { target = await destinationPage(current, annotation.dest); }
+    catch { continue; }
+    if (current !== pdf || sourcePage !== pageNumber) return;
+    if (target === null) continue;
+    const bounds = viewport.convertToViewportRectangle(annotation.rect);
+    const [left, right] = [Math.min(bounds[0], bounds[2]), Math.max(bounds[0], bounds[2])];
+    const [top, bottom] = [Math.min(bounds[1], bounds[3]), Math.max(bounds[1], bounds[3])];
+    linkedRects.push({ left, top, right, bottom });
+    addLink(left, top, right, bottom, target);
+  }
+  if (!textDivs.length) return;
+  const wrapperBounds = $('#reader-page').getBoundingClientRect();
+  const spans = textDivs.filter((span) => span.isConnected && span.textContent.trim()).map((span) => {
+    const rect = span.getBoundingClientRect();
+    return {
+      text: span.textContent.trim(),
+      left: (rect.left - wrapperBounds.left) / readerFit,
+      right: (rect.right - wrapperBounds.left) / readerFit,
+      top: (rect.top - wrapperBounds.top) / readerFit,
+      bottom: (rect.bottom - wrapperBounds.top) / readerFit
+    };
+  }).sort((a, b) => a.top - b.top || a.left - b.left);
+  const lines = [];
+  for (const span of spans) {
+    const line = lines.at(-1);
+    if (line && Math.abs(line.top - span.top) < Math.max(4, (span.bottom - span.top) * .45)) {
+      line.spans.push(span);
+    } else {
+      lines.push({ top: span.top, spans: [span] });
+    }
+  }
+  const lineText = (line) => line.spans.map((span) => span.text).join(' ');
+  if (!hasIndexHeading(lines.map(lineText))) return;
+  let labels = null;
+  try { labels = await current.getPageLabels(); } catch { /* Use physical PDF page numbers. */ }
+  if (current !== pdf || sourcePage !== pageNumber) return;
+  for (const line of lines) {
+    const target = indexEntryPage(lineText(line), current.numPages, labels);
+    if (target === null) continue;
+    const left = Math.min(...line.spans.map((span) => span.left));
+    const right = Math.max(...line.spans.map((span) => span.right));
+    const top = Math.min(...line.spans.map((span) => span.top));
+    const bottom = Math.max(...line.spans.map((span) => span.bottom));
+    if (linkedRects.some((rect) => rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top)) continue;
+    addLink(left, top, right, bottom, target);
+  }
+}
+
 async function renderPage(opened = false) {
   if (!pdf) return;
   const current = pdf;
@@ -1162,11 +1270,14 @@ async function renderPage(opened = false) {
   const canvas = $('#page-canvas');
   const layer = $('#page-text-layer');
   const wrapper = $('#reader-page');
+  $('#page-index-links').replaceChildren();
   hideNoteMenu();
   hideSidebarNoteMenu();
   if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
   layer.replaceChildren();
   wrapper.hidden = true;
+  $('#reader-page-frame').style.width = '0px';
+  $('#reader-page-frame').style.height = '0px';
   wrapper.style.width = `${viewport.width}px`;
   wrapper.style.height = `${viewport.height}px`;
   wrapper.style.setProperty('--scale-factor', String(viewport.scale));
@@ -1174,25 +1285,33 @@ async function renderPage(opened = false) {
   canvas.height = viewport.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
   if (current !== pdf || targetPage !== pageNumber) return;
+  let textDivs = [];
   try {
     const content = await page.getTextContent();
     if (current !== pdf || targetPage !== pageNumber) return;
     const task = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport });
     textLayerTask = task;
     await task.render();
+    textDivs = task.textDivs;
   } catch (error) {
     if (error.name !== 'AbortException') console.error('Não foi possível selecionar o texto do PDF:', error);
   }
   if (current !== pdf || targetPage !== pageNumber) return;
   textLayerTask = null;
   wrapper.hidden = false;
+  fitReaderPage();
   renderNoteMarkers();
+  try {
+    await renderPageIndex(page, viewport, textDivs, current, targetPage);
+  } catch (error) {
+    if (current === pdf && targetPage === pageNumber) console.error('Não foi possível carregar os links deste PDF:', error);
+  }
+  if (current !== pdf || targetPage !== pageNumber) return;
   canvas.hidden = false;
   $('#page-info').textContent = `${pageNumber} / ${pdf.numPages}`;
   updateBookSidebarProgress();
   $('#previous').disabled = pageNumber <= 1;
   $('#next').disabled = pageNumber >= pdf.numPages;
-  $('#reader-scroll').scrollTop = 0;
   const book = currentBook;
   const savedPage = pageNumber;
   recordSessionPage(book.id, savedPage, current.numPages, opened);
@@ -1202,6 +1321,7 @@ async function renderPage(opened = false) {
   } catch (error) {
     $('#reader-error').textContent = t('Não foi possível salvar o progresso. {error}', { error: error.message || '' });
     $('#reader-error').hidden = false;
+    fitReaderPage();
   }
 }
 
@@ -1225,10 +1345,7 @@ async function turnPage(direction, manual = true, asJump = false) {
 
 async function jumpToPage(target) {
   if (!pdf || rendering || !Number.isSafeInteger(target) || target < 1 || target > pdf.numPages) return false;
-  if (target === pageNumber) {
-    $('#reader-scroll').scrollTop = 0;
-    return true;
-  }
+  if (target === pageNumber) return true;
   const origin = pageNumber;
   if (!await turnPage(target - origin, true, true)) return false;
   if (pdf && currentBook && !$('#reader-view').hidden && pageNumber === target) {
@@ -1389,6 +1506,12 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); }
+  if ($('#reader-view').hidden || !pdf || document.querySelector('dialog[open]') ||
+    !$('#note-context-menu').hidden || !$('#sidebar-note-context-menu').hidden) return;
+  const direction = pageDirectionForKey(event);
+  if (!direction) return;
+  event.preventDefault();
+  turnPage(direction);
 });
 window.addEventListener('resize', () => { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); });
 window.addEventListener('scroll', () => { closeContextMenu(); hideNoteMenu(); hideSidebarNoteMenu(); }, true);

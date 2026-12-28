@@ -35,6 +35,7 @@ const english = {
   'Número': 'Number',
   'Ir': 'Go',
   'Voltar à página {page}': 'Back to page {page}',
+  'Ir para página {page}': 'Go to page {page}',
   'Fechar retorno': 'Dismiss return',
   'SUAS NOTAS': 'YOUR NOTES',
   'Nenhuma nota neste livro ainda.': 'No notes in this book yet.',

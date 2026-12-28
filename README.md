@@ -15,13 +15,15 @@ No Windows, se o PowerShell bloquear `npm.ps1`, utilize `npm.cmd install` e `npm
 
 Para desenvolver com reinicialização automática quando os arquivos em `src/` mudarem, execute `npm.cmd run dev` no Windows (ou `npm run dev` em outros sistemas) e mantenha o terminal aberto. O aplicativo é reiniciado, então a tela de leitura atual é fechada; o progresso salvo é preservado. Pressione Ctrl+C no terminal para encerrar.
 
-Na primeira execução, selecione uma pasta contendo PDFs. A biblioteca lista os arquivos diretamente nessa pasta (não em subpastas); use o botão de atualização para detectar alterações. Clique na capa para ler e use as setas para navegar entre as páginas.
+Na primeira execução, selecione uma pasta contendo PDFs. A biblioteca lista os arquivos diretamente nessa pasta (não em subpastas); use o botão de atualização para detectar alterações. Clique na capa para ler e use as setas **← / →** para mudar de página. O leitor ajusta a folha inteira à área disponível, sem barras de rolagem.
 
 No leitor, abra **Audiobook** para ouvir o texto do PDF com uma voz instalada no sistema. Há controles para reproduzir, pausar, parar, escolher a voz e ajustar a velocidade. A narração avança pelas páginas automaticamente e pode ser iniciada diretamente na ficha do livro pelo botão **Ouvir livro**. PDFs digitalizados sem texto selecionável precisam de OCR, ainda não disponível no aplicativo. A qualidade das vozes depende das vozes instaladas no computador.
 
 Para anotar, selecione um trecho de texto no PDF, clique com o botão direito sobre a seleção e escolha **Adicionar nota**. As notas, com trecho e número da página, aparecem na ficha do livro (acessível ao clicar nele no menu lateral). PDFs digitalizados sem texto selecionável precisam de OCR.
 
 Enquanto um livro estiver aberto, a barra lateral mostra o progresso e as notas daquele livro. Clique em uma nota para ir à página correspondente; os trechos anotados ficam destacados no PDF com um marcador que leva à nota. Use **Ir para página** ou **Ir ao início** para saltar; após o salto, **Voltar à página** aparece logo abaixo da folha do PDF. Ele desaparece ao ser fechado, usado ou quando você vira a página normalmente. A barra lateral também permite voltar à biblioteca; o Audiobook permanece disponível no cabeçalho do leitor.
+
+Os links internos do PDF, inclusive os do índice, levam à página correspondente e mostram o retorno temporário abaixo da folha. Em páginas de sumário sem links, o leitor tenta reconhecer números de página: usa os rótulos do PDF quando presentes; caso contrário, usa o número físico da página. Índices digitalizados sem texto selecionável ou com numeração impressa diferente podem precisar de links no próprio PDF.
 
 Ao clicar na canetinha do trecho destacado, a nota é exibida na íntegra e pode ser removida após confirmação. Na barra lateral, clique com o botão direito sobre uma nota para ver as opções **Ver nota** e **Remover nota**. A ficha do livro também permite abrir as notas.
 
