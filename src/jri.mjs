@@ -1,3 +1,5 @@
+import { resolveDestination, hasIndexHeading, indexEntryPage, printedFolios, inferPrintedPage, findOutlineIndex } from './pdf-index.mjs';
+
 const MAGIC = new TextEncoder().encode('JRI1\n');
 const MAX_BYTES = 200 * 1024 * 1024;
 
@@ -11,6 +13,10 @@ export function parseJri(value) {
     !/^data:image\/(?:jpeg|png);base64,[a-zA-Z0-9+/=]+$/.test(value.cover))) {
     throw new Error('Imagem JRI inválida.');
   }
+  if (value.indexSourcePage !== undefined &&
+    (!Number.isSafeInteger(value.indexSourcePage) || value.indexSourcePage < 1 || value.indexSourcePage > 10000)) {
+    throw new Error('Índice JRI inválido.');
+  }
   for (const section of value.sections) {
     if (!Number.isSafeInteger(section.sourcePage) || section.sourcePage < 1 ||
       !Array.isArray(section.blocks) || section.blocks.length > 1000) {
@@ -23,6 +29,24 @@ export function parseJri(value) {
         }
       } else if (!['paragraph', 'heading'].includes(block.type) || typeof block.text !== 'string') {
         throw new Error('Texto JRI inválido.');
+      } else {
+        if (block.targetPage !== undefined &&
+          (!Number.isSafeInteger(block.targetPage) || block.targetPage < 1 || block.targetPage > 10000)) {
+          throw new Error('Destino JRI inválido.');
+        }
+        if (block.targetBlock !== undefined &&
+          (!block.targetPage || !Number.isSafeInteger(block.targetBlock) || block.targetBlock < 0 || block.targetBlock >= 1000)) {
+          throw new Error('Destino JRI inválido.');
+        }
+        if (block.runs !== undefined && (!Array.isArray(block.runs) || !block.runs.length ||
+          block.runs.length > 10000 || block.runs.some((run) =>
+            !run || typeof run.text !== 'string' || !run.text ||
+            (run.bold !== undefined && typeof run.bold !== 'boolean') ||
+            (run.italic !== undefined && typeof run.italic !== 'boolean') ||
+            (run.family !== undefined && !['serif', 'sans-serif', 'monospace'].includes(run.family))) ||
+          block.runs.map((run) => run.text).join('') !== block.text)) {
+          throw new Error('Formatação JRI inválida.');
+        }
       }
     }
   }
@@ -68,12 +92,47 @@ export async function decodeJri(data) {
   catch { throw new Error('Arquivo JRI inválido.'); }
 }
 
-function textBlocks(content, viewport, images = []) {
+function fontStyle(item, content, page) {
+  let font;
+  try { font = item.fontName && page.commonObjs?.get(item.fontName); }
+  catch { /* The PDF may omit a font resource. Keep readable plain text. */ }
+  const name = `${font?.name || font?.loadedName || ''} ${content.styles?.[item.fontName]?.fontFamily || ''}`;
+  const style = {};
+  if (font?.bold || font?.black || /(?:bold|black|semibold|demibold|heavy)/i.test(name)) style.bold = true;
+  if (font?.italic || /(?:italic|oblique)/i.test(name)) style.italic = true;
+  if (font?.isMonospace || /(?:mono|courier|consolas)/i.test(name)) style.family = 'monospace';
+  else if (/(?:times|georgia|garamond|palatino|serif)/i.test(name) && !/sans-serif/i.test(name)) style.family = 'serif';
+  else if (/(?:helvetica|arial|sans-serif)/i.test(name)) style.family = 'sans-serif';
+  return style;
+}
+
+function appendRun(block, text, style = {}) {
+  if (!text) return;
+  const { bold, italic, family } = style;
+  const last = block.runs.at(-1);
+  if (last && last.bold === bold && last.italic === italic && last.family === family)
+    last.text += text;
+  else block.runs.push({ text, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}), ...(family ? { family } : {}) });
+  block.text += text;
+}
+
+function trimBlock(block) {
+  block.runs[0].text = block.runs[0].text.trimStart();
+  block.runs.at(-1).text = block.runs.at(-1).text.trimEnd();
+  block.runs = block.runs.filter((run) => run.text);
+  block.text = block.runs.map((run) => run.text).join('');
+}
+
+function textBlocks(content, viewport, page, images = [], links = [], labels = null, total = 0) {
   const fragments = content.items
     .filter((item) => typeof item.str === 'string' && item.str.trim() && item.transform)
     .map((item) => {
       const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-      return { x, y, height: Math.max(6, Math.abs(item.height) || 12), text: item.str.trim() };
+      return {
+        x, y, width: Math.max(0, Number(item.width) || 0),
+        height: Math.max(6, Math.abs(item.height) || 12),
+        text: item.str, style: fontStyle(item, content, page)
+      };
     })
     // Text painted over a PDF image (for example, an OCR layer on a scan)
     // belongs to that image. Keep the pictured words only in the image block.
@@ -91,16 +150,58 @@ function textBlocks(content, viewport, images = []) {
     }
   }
   const median = [...lines].map((line) => line.height).sort((a, b) => a - b)[Math.floor(lines.length / 2)] || 12;
+  const index = hasIndexHeading(lines.map((line) => line.parts.map((part) => part.text.trim()).join(' ')));
   const blocks = [];
   for (const line of lines) {
-    const text = line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(' ');
+    const parts = line.parts.sort((a, b) => a.x - b.x);
+    const composed = { text: '', runs: [] };
+    let previousPart;
+    for (const part of parts) {
+      if (previousPart) {
+        const gap = part.x - previousPart.x - previousPart.width;
+        if (!/\s$/.test(previousPart.text) && !/^\s/.test(part.text) &&
+          !/^[,.;:!?)}\]]/.test(part.text) && !/[(\[{]$/.test(previousPart.text) &&
+          (!previousPart.width || gap > Math.max(2, part.height * .15))) {
+          appendRun(composed, ' ', previousPart.style);
+        }
+      }
+      appendRun(composed, part.text, part.style);
+      previousPart = part;
+    }
+    trimBlock(composed);
+    const text = composed.text;
+    if (!text) continue;
     const heading = line.height > median * 1.35 && text.length < 130;
+    const left = Math.min(...parts.map((part) => part.x));
+    const right = Math.max(...parts.map((part) => part.x + part.width));
+    const top = Math.min(...parts.map((part) => part.y - part.height));
+    const bottom = Math.max(...parts.map((part) => part.y + 2));
+    const linked = links.filter((link) =>
+      overlaps({ left, right, top, bottom }, link.box) &&
+      Math.abs((link.box.top + link.box.bottom - top - bottom) / 2) <=
+        Math.max(bottom - top, link.box.bottom - link.box.top) * .45)
+      .sort((a, b) => {
+        const distance = (link) => Math.abs((link.box.top + link.box.bottom) / 2 - (top + bottom) / 2);
+        return distance(a) - distance(b);
+      })[0];
+    const linkedTarget = linked?.targetPage;
+    const printedTarget = index ? indexEntryPage(text, total, labels) : null;
+    const target = linkedTarget ?? printedTarget;
     const previous = blocks.at(-1);
-    if (!heading && previous?.type === 'paragraph' && line.y - previous.lastY < median * 1.7) {
-      previous.text += `${previous.text.endsWith('-') ? '' : ' '}${text}`;
+    if (!index && target === null && !heading && previous?.type === 'paragraph' &&
+      previous.targetPage === undefined && line.y - previous.lastY < median * 1.7) {
+      appendRun(previous, previous.text.endsWith('-') ? '' : ' ', previous.runs.at(-1));
+      for (const run of composed.runs) appendRun(previous, run.text, run);
       previous.lastY = line.y;
     } else {
-      blocks.push({ type: heading ? 'heading' : 'paragraph', text, y: line.y, lastY: line.y });
+      blocks.push({
+        type: heading ? 'heading' : 'paragraph', text, runs: composed.runs,
+        ...(target !== null && (linked || target !== page.pageNumber) ? { targetPage: target } : {}),
+        ...(linked?.top !== null && linked?.top !== undefined ? { _targetTop: linked.top } : {}),
+        ...(linkedTarget === undefined && printedTarget !== null && !labels?.length
+          ? { _printedPage: printedTarget } : {}),
+        y: line.y, lastY: line.y
+      });
     }
   }
   return blocks.map(({ lastY, ...block }) => block);
@@ -250,12 +351,41 @@ function illustrationBounds(operators, viewport, ops) {
 
 export async function convertPdfToJri(pdfjs, pdf, title, canvasFactory, onProgress = () => {}) {
   const sections = [];
+  const positions = [];
+  const viewports = [];
+  const folios = [];
   let cover;
+  let labels = null;
+  let indexSourcePage = null;
+  try { labels = await pdf.getPageLabels?.(); } catch { /* Use physical PDF pages. */ }
+  try { indexSourcePage = await findOutlineIndex(pdf); } catch { /* Fall back to the converted index heading. */ }
   for (let number = 1; number <= pdf.numPages; number++) {
     const page = await pdf.getPage(number);
     const viewport = page.getViewport({ scale: 1 });
+    viewports.push(viewport);
     const boxes = illustrationBounds(await page.getOperatorList(), viewport, pdfjs.OPS);
-    const blocks = textBlocks(await page.getTextContent(), viewport, boxes);
+    const links = [];
+    let annotations = [];
+    try { annotations = await page.getAnnotations?.({ intent: 'display' }) || []; }
+    catch { /* Index entries with printed page numbers remain available. */ }
+    for (const annotation of annotations) {
+      if (annotation.subtype !== 'Link' || !annotation.dest || !annotation.rect) continue;
+      let destination;
+      try { destination = await resolveDestination(pdf, annotation.dest); }
+      catch { continue; }
+      if (!destination) continue;
+      const rect = viewport.convertToViewportRectangle(annotation.rect);
+      links.push({
+        targetPage: destination.page, top: destination.top,
+        box: {
+          left: Math.min(rect[0], rect[2]), top: Math.min(rect[1], rect[3]),
+          right: Math.max(rect[0], rect[2]), bottom: Math.max(rect[1], rect[3])
+        }
+      });
+    }
+    const content = await page.getTextContent();
+    folios.push(printedFolios(content, viewport, pdf.numPages));
+    const blocks = textBlocks(content, viewport, page, boxes, links, labels, pdf.numPages);
     if (boxes.length || !blocks.length || number === 1) {
       // Keep illustrations as pictures, not OCR text or low-resolution thumbnails.
       const scale = boxes.length || !blocks.length
@@ -291,9 +421,39 @@ export async function convertPdfToJri(pdfjs, pdf, title, canvasFactory, onProgre
       }
       canvas.width = canvas.height = 0;
     }
-    sections.push({ sourcePage: number, blocks: blocks.sort((a, b) => a.y - b.y).map(({ y, ...block }) => block) });
+    blocks.sort((a, b) => a.y - b.y);
+    positions.push(blocks.map((block) => block.y));
+    sections.push({ sourcePage: number, blocks: blocks.map(({ y, ...block }) => block) });
     page.cleanup();
     onProgress(number, pdf.numPages);
   }
-  return parseJri({ format: 'entrelinhas-jri', version: 1, title, cover, sections });
+  for (const section of sections) {
+    for (const block of section.blocks) {
+      if (block._targetTop !== undefined) {
+        const index = block.targetPage - 1;
+        const viewport = viewports[index];
+        const ys = positions[index];
+        if (viewport && ys?.length) {
+          const [, y] = viewport.convertToViewportPoint(0, block._targetTop);
+          if (Number.isFinite(y)) {
+            let best = 0;
+            for (let i = 1; i < ys.length; i++) {
+              if (Math.abs(ys[i] - y) < Math.abs(ys[best] - y)) best = i;
+            }
+            block.targetBlock = best;
+          }
+        }
+        delete block._targetTop;
+      }
+      if (block._printedPage === undefined) continue;
+      const target = inferPrintedPage(folios, block._printedPage, pdf.numPages) ?? block._printedPage;
+      if (target === section.sourcePage) delete block.targetPage;
+      else block.targetPage = target;
+      delete block._printedPage;
+    }
+  }
+  return parseJri({
+    format: 'entrelinhas-jri', version: 1, title, cover, sections,
+    ...(indexSourcePage !== null ? { indexSourcePage } : {})
+  });
 }

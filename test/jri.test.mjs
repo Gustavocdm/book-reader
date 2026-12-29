@@ -44,6 +44,159 @@ test('JRI files round-trip text and embedded images, reject unsupported files', 
   await assert.rejects(encodeJri({ ...book, version: 2 }), /versão/);
   await assert.rejects(encodeJri({ ...book, cover: 'javascript:alert(1)' }), /Imagem/);
   await assert.rejects(encodeJri({ ...book, sections: [{ sourcePage: 1, blocks: [{ type: 'image', data: 'javascript:alert(1)' }] }] }), /Imagem/);
+  await assert.rejects(encodeJri({ ...book, sections: [{
+    sourcePage: 1, blocks: [{ type: 'paragraph', text: 'bold', runs: [{ text: 'bold', family: 'url(evil)' }] }]
+  }] }), /Formatação/);
+});
+
+test('keeps bold and italic font runs inside a reflowable paragraph', async () => {
+  const page = {
+    pageNumber: 1,
+    commonObjs: { get: (font) => ({
+      normal: { name: 'Helvetica', bold: false, italic: false },
+      strong: { name: 'Helvetica-Bold', bold: true, italic: false },
+      emphasis: { name: 'Helvetica-Oblique', bold: false, italic: true }
+    })[font] },
+    getViewport: ({ scale }) => ({
+      width: 300 * scale, height: 400 * scale,
+      convertToViewportPoint: (x, y) => [x * scale, (400 - y) * scale]
+    }),
+    getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+    getTextContent: async () => ({ styles: { normal: { fontFamily: 'sans-serif' } }, items: [
+      { str: 'A ', fontName: 'normal', transform: [12, 0, 0, 12, 20, 350], height: 12, width: 15 },
+      { str: 'bold', fontName: 'strong', transform: [12, 0, 0, 12, 35, 350], height: 12, width: 24 },
+      { str: ' and ', fontName: 'normal', transform: [12, 0, 0, 12, 59, 350], height: 12, width: 25 },
+      { str: 'italic', fontName: 'emphasis', transform: [12, 0, 0, 12, 84, 350], height: 12, width: 32 }
+    ] }),
+    render: () => ({ promise: Promise.resolve() }),
+    cleanup() {}
+  };
+  const converted = await convertPdfToJri({ OPS: {} }, { numPages: 1, getPage: async () => page }, 'Fonts', fakeCanvas);
+  const paragraph = converted.sections[0].blocks[0];
+  assert.equal(paragraph.text, 'A bold and italic');
+  assert.deepEqual(paragraph.runs, [
+    { text: 'A ', family: 'sans-serif' },
+    { text: 'bold', bold: true, family: 'sans-serif' },
+    { text: ' and ', family: 'sans-serif' },
+    { text: 'italic', italic: true, family: 'sans-serif' }
+  ]);
+  assert.deepEqual(await decodeJri(await encodeJri(converted)), converted);
+});
+
+test('recognizes bold and italic fonts from actual PDF font objects', async () => {
+  const drawing = Buffer.from('BT 20 350 Td /F1 12 Tf (Plain ) Tj /F2 12 Tf (bold) Tj /F3 12 Tf ( italic) Tj ET');
+  const objects = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>'),
+    Buffer.concat([Buffer.from(`<< /Length ${drawing.length} >>\nstream\n`), drawing, Buffer.from('\nendstream')]),
+    Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+    Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'),
+    Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>')
+  ];
+  const document = await pdfjs.getDocument({ data: pdfBytes(objects) }).promise;
+  try {
+    const page = await document.getPage(1);
+    page.render = () => ({ promise: Promise.resolve() });
+    const converted = await convertPdfToJri(pdfjs, document, 'Fonts', fakeCanvas);
+    const runs = converted.sections[0].blocks[0].runs;
+    assert.ok(runs.some((run) => run.bold && run.text.includes('bold')));
+    assert.ok(runs.some((run) => run.italic && run.text.includes('italic')));
+  } finally { await document.destroy(); }
+});
+
+test('keeps printed index entries and PDF link destinations in JRI sections', async () => {
+  const pages = [
+    ['Contents', 'Chapter One ........ 2', 'Linked Chapter'],
+    ['First chapter'], ['Second chapter'], ['Linked destination']
+  ];
+  const pdf = {
+    numPages: pages.length,
+    getPageLabels: async () => ['i', '1', '2', '3'],
+    getPage: async (pageNumber) => ({
+      pageNumber,
+      getViewport: ({ scale }) => ({
+        width: 300 * scale, height: 400 * scale,
+        convertToViewportPoint: (x, y) => [x * scale, (400 - y) * scale],
+        convertToViewportRectangle: ([x1, y1, x2, y2]) =>
+          [x1 * scale, (400 - y1) * scale, x2 * scale, (400 - y2) * scale]
+      }),
+      getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+      getTextContent: async () => ({ items: pages[pageNumber - 1].map((str, index) => ({
+        str, height: 12, width: str.length * 6,
+        transform: [12, 0, 0, 12, 20, 350 - index * 30]
+      })) }),
+      getAnnotations: async () => pageNumber === 1
+        ? [{ subtype: 'Link', dest: [3, { name: 'Fit' }], rect: [20, 275, 200, 305] }]
+        : [],
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup() {}
+    })
+  };
+  const converted = await convertPdfToJri({ OPS: {} }, pdf, 'Index', fakeCanvas);
+  assert.deepEqual(converted.sections[0].blocks.map((block) => [block.text, block.targetPage]), [
+    ['Contents', undefined],
+    ['Chapter One ........ 2', 3],
+    ['Linked Chapter', 4]
+  ]);
+  assert.deepEqual(await decodeJri(await encodeJri(converted)), converted);
+});
+
+test('printed index page 1 targets source page 2 when the PDF has an unlabelled cover', async () => {
+  const pdf = {
+    numPages: 4,
+    getPageLabels: async () => null,
+    getPage: async (pageNumber) => ({
+      pageNumber,
+      getViewport: ({ scale }) => ({
+        width: 300 * scale, height: 400 * scale,
+        convertToViewportPoint: (x, y) => [x * scale, (400 - y) * scale]
+      }),
+      getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+      getTextContent: async () => ({ items: (pageNumber === 1
+        ? [{ str: 'Contents', y: 350 }, { str: 'Chapter One ...... 1', y: 320 }]
+        : [{ str: `Chapter ${pageNumber - 1}`, y: 350 }, { str: String(pageNumber - 1), y: 20 }])
+        .map(({ str, y }) => ({
+          str, height: 12, width: str.length * 6,
+          transform: [12, 0, 0, 12, 20, y]
+        })) }),
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup() {}
+    })
+  };
+  const converted = await convertPdfToJri({ OPS: {} }, pdf, 'Index', fakeCanvas);
+  assert.equal(converted.sections[0].blocks[1].targetPage, 2);
+  assert.equal(converted.sections[0].blocks[1]._printedPage, undefined);
+});
+
+test('preserves distinct subchapter positions on the same PDF page', async () => {
+  const pdf = {
+    numPages: 2,
+    getPage: async (pageNumber) => ({
+      pageNumber,
+      getViewport: ({ scale }) => ({
+        width: 300 * scale, height: 400 * scale,
+        convertToViewportPoint: (x, y) => [x * scale, (400 - y) * scale],
+        convertToViewportRectangle: ([x1, y1, x2, y2]) =>
+          [x1 * scale, (400 - y1) * scale, x2 * scale, (400 - y2) * scale]
+      }),
+      getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+      getTextContent: async () => ({ items: (pageNumber === 1
+        ? [{ str: 'Contents', y: 350 }, { str: 'First', y: 300 }, { str: 'Second', y: 280 }, { str: 'Not linked', y: 260 }]
+        : [{ str: 'Introduction', y: 350 }, { str: 'First', y: 300 }, { str: 'Second', y: 200 }])
+        .map(({ str, y }) => ({ str, height: 12, width: 100, transform: [12, 0, 0, 12, 20, y] })) }),
+      getAnnotations: async () => pageNumber === 1 ? [
+        { subtype: 'Link', dest: [1, { name: 'XYZ' }, 0, 305, null], rect: [20, 285, 120, 310] },
+        { subtype: 'Link', dest: [1, { name: 'FitH' }, 205], rect: [20, 265, 120, 290] }
+      ] : [],
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup() {}
+    })
+  };
+  const converted = await convertPdfToJri({ OPS: {} }, pdf, 'Index', fakeCanvas);
+  const links = converted.sections[0].blocks.filter((block) => block.targetPage);
+  assert.deepEqual(links.map(({ targetPage, targetBlock }) => [targetPage, targetBlock]), [[2, 1], [2, 2]]);
+  assert.deepEqual(await decodeJri(await encodeJri(converted)), converted);
 });
 
 test('keeps PDF illustrations as images and text outside them as reflowable text', async () => {

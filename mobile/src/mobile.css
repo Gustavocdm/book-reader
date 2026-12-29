@@ -75,6 +75,7 @@ button:disabled { cursor: default; opacity: .35; }
 .reader-screen:not(.chrome-visible) .reader-header, .reader-screen:not(.chrome-visible) .reader-footer { display: none; }
 .reader-header { height: calc(58px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); gap: 8px; }
 .reader-header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.reader-index { flex: none; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: #4f6b4a; font-size: 12px; font-weight: 700; }
 .reader-viewport { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 10px; text-align: center; touch-action: pan-y; }
 .reader-screen:not(.chrome-visible) .reader-viewport { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 .reader-viewport.zoomed { touch-action: pan-x pan-y; }
@@ -86,6 +87,10 @@ button:disabled { cursor: default; opacity: .35; }
 .pdf-links { position: absolute; inset: 0; pointer-events: none; }
 .pdf-link { position: absolute; pointer-events: auto; border: 0; background: transparent; padding: 0; }
 .reader-footer { justify-content: space-around; min-height: calc(60px + env(safe-area-inset-bottom)); padding: 0 6px env(safe-area-inset-bottom); gap: 3px; }
+.reader-screen.jri-reading .reader-header, .reader-screen.jri-reading .reader-footer { position: absolute; z-index: 2; left: 0; right: 0; }
+.reader-screen.jri-reading .reader-header { top: 0; }
+.reader-screen.jri-reading .reader-footer { bottom: 0; }
+.reader-screen.jri-reading .reader-viewport.jri-mode { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 .page-button, .page-status { min-height: 44px; min-width: 42px; border: 0; background: transparent; color: #4f6b4a; font-weight: 700; }
 .page-button { font-size: 24px; }
 .page-status { flex: 1; white-space: nowrap; font-size: 12px; }
@@ -108,6 +113,7 @@ dialog::backdrop { background: #101910a0; }
 :root[data-theme="dark"] .reader-header, :root[data-theme="dark"] .reader-footer { background: #29352c; color: #e7eee5; }
 :root[data-theme="dark"] .reader-screen { background: #151d18; }
 :root[data-theme="dark"] .page-button, :root[data-theme="dark"] .page-status { color: #c0d9b8; }
+:root[data-theme="dark"] .reader-index { color: #c0d9b8; }
 :root[data-theme="dark"] .sheet input, :root[data-theme="dark"] .sheet textarea, :root[data-theme="dark"] .sheet select { background: #1e2520; color: #e7eee5; border-color: #586957; }
 :root[data-theme="dark"] .category-add, :root[data-theme="dark"] .category-tag { background: #39483b; color: #c7e0c1; }
 :root[data-theme="dark"] .category-filter { background: #29352c; color: #d6e7d0; border-color: #455347; }

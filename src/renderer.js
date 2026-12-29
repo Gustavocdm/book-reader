@@ -6,7 +6,7 @@ import { resolveNoteAnchor } from './note-anchors.mjs';
 import { createJumpHistory } from './jump-navigation.mjs';
 import { pageDirectionForKey } from './reader-keys.mjs';
 import { fitPageScale, renderPageScale } from './fit-page.mjs';
-import { destinationPage, hasIndexHeading, indexEntryPage } from './pdf-index.mjs';
+import { destinationPage, hasIndexHeading, indexEntryPage, resolvePrintedPage, findPdfIndex, findJriIndex } from './pdf-index.mjs';
 import { convertPdfToJri, decodeJri, encodeJri } from './jri.mjs';
 import { mountJri } from './jri-reader.mjs';
 
@@ -52,6 +52,8 @@ let hoveredNotePin = null;
 let viewedNote = null;
 let sidebarNoteMenuSelection = null;
 const jumpHistory = createJumpHistory();
+let jriIndex = null;
+let pdfIndexSearch = null;
 let readerFit = 1;
 
 function updateAudioUi() {
@@ -412,6 +414,7 @@ function renderLibrary(data) {
     });
     const cover = document.createElement('button');
     cover.className = 'book-cover';
+    cover.classList.toggle('jri-cover', book.format === 'jri');
     cover.setAttribute('aria-label', t('Ler {name}', { name: book.name }));
     const fallback = document.createElement('span');
     fallback.className = 'cover-fallback';
@@ -421,8 +424,11 @@ function renderLibrary(data) {
       const img = document.createElement('img');
       img.alt = '';
       img.draggable = false;
+      img.onerror = () => {
+        img.remove();
+        makeThumbnail(book, cover, version, progress, true);
+      };
       img.src = `${book.cover}?v=${Date.now()}`;
-      img.onerror = () => img.remove();
       cover.append(img);
     }
     const progress = document.createElement('div');
@@ -431,7 +437,7 @@ function renderLibrary(data) {
     lastOpened.className = 'last-opened';
     lastOpened.textContent = book.progress?.lastOpened ? t('Última abertura: {date}', { date: new Date(book.progress.lastOpened).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('Nunca lido');
     updateProgressLabel(progress, book.progress?.page || 0, book.progress?.total);
-    if (!book.cover && (book.format === 'jri' || !book.progress?.total)) makeThumbnail(book, cover, version, progress);
+    if (!book.cover) makeThumbnail(book, cover, version, progress);
     cover.addEventListener('click', () => openBook(book));
     const info = document.createElement('div');
     info.className = 'book-info';
@@ -624,11 +630,25 @@ function renderBookDetails(book) {
   const fallback = document.createElement('span');
   fallback.textContent = book.name;
   cover.replaceChildren(fallback);
+  const showPreview = (replaceCover = false) => {
+    getPreview(book).then((preview) => {
+      if (version !== detailVersion || $('#detail-view').hidden) return;
+      updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
+      if ((!replaceCover && book.cover) || !preview.image) return;
+      const image = document.createElement('img');
+      image.alt = t('Prévia de {name}', { name: book.name });
+      image.src = preview.image;
+      cover.append(image);
+    }).catch(() => {});
+  };
   if (book.cover) {
     const img = document.createElement('img');
     img.alt = t('Capa de {name}', { name: book.name });
+    img.onerror = () => {
+      img.remove();
+      showPreview(true);
+    };
     img.src = `${book.cover}?v=${Date.now()}`;
-    img.onerror = () => img.remove();
     cover.append(img);
   }
   updateProgressLabel($('#detail-progress'), book.progress?.page || 0, book.progress?.total);
@@ -648,15 +668,7 @@ function renderBookDetails(book) {
     categories.append(label);
   }
   if (!book.cover || (book.format !== 'jri' && !book.progress?.total)) {
-    getPreview(book).then((preview) => {
-      if (version !== detailVersion || $('#detail-view').hidden) return;
-      updateProgressLabel($('#detail-progress'), book.progress?.page || 0, preview.total);
-      if (book.cover || !preview.image) return;
-      const image = document.createElement('img');
-      image.alt = t('Prévia de {name}', { name: book.name });
-      image.src = preview.image;
-      cover.append(image);
-    }).catch(() => {});
+    showPreview();
   }
   renderReadingHistory(book.id, version);
   renderBookNotes(book.id, version);
@@ -747,6 +759,7 @@ function clearJumpBack() {
 }
 
 function showBookSidebar(book, version) {
+  $('#book-sidebar-index').disabled = true;
   hideSidebarNoteMenu();
   currentNotes = [];
   $('#page-note-markers').replaceChildren();
@@ -768,15 +781,18 @@ function showBookSidebar(book, version) {
   clearJumpBack();
   const cover = $('#book-sidebar-cover');
   cover.textContent = 'e.';
-  const setCover = (src) => {
-    if (version !== renderVersion || $('#reader-view').hidden) return;
+  const setCover = (src, fallback = false) => {
+    if (!src || version !== renderVersion || $('#reader-view').hidden) return;
     const img = document.createElement('img');
     img.alt = '';
+    img.onerror = () => {
+      img.remove();
+      if (fallback) getPreview(book).then((preview) => setCover(preview.image)).catch(() => {});
+    };
     img.src = src;
-    img.onerror = () => img.remove();
     cover.append(img);
   };
-  if (book.cover) setCover(`${book.cover}?v=${Date.now()}`);
+  if (book.cover) setCover(`${book.cover}?v=${Date.now()}`, true);
   else getPreview(book).then((preview) => setCover(preview.image)).catch(() => {});
 }
 
@@ -1084,12 +1100,12 @@ function updateProgressLabel(element, page, total) {
   element.textContent = `${page} / ${total || '—'} ${t('páginas')} · ${percentage}%`;
 }
 
-async function makeThumbnail(book, cover, version, progress) {
+async function makeThumbnail(book, cover, version, progress, replaceCover = false) {
   try {
     const preview = await getPreview(book);
     if (version !== libraryVersion) return;
     updateProgressLabel(progress, book.progress?.page || 0, preview.total);
-    if (book.cover || !preview.image) return;
+    if ((!replaceCover && book.cover) || !preview.image) return;
     const image = window.document.createElement('img');
     image.alt = '';
     image.draggable = false;
@@ -1192,6 +1208,8 @@ async function openBook(book, asAudiobook = false) {
   const version = ++renderVersion;
   stopReadingSession();
   if (jriReader) { jriReader.destroy(); jriReader = null; }
+  jriIndex = null;
+  pdfIndexSearch = null;
   $('#reader-scroll').classList.toggle('jri-mode', book.format === 'jri');
   $('#jri-view').hidden = book.format !== 'jri';
   $('#reader-page-frame').hidden = book.format === 'jri';
@@ -1223,11 +1241,14 @@ async function openBook(book, asAudiobook = false) {
       const converted = await decodeJri(data);
       if (version !== renderVersion) return;
       currentBook = book;
+      jriIndex = findJriIndex(converted);
       let opened = false;
       let lastPage = 0;
       let lastTotal = 0;
       jriReader = mountJri($('#jri-view'), converted, {
         page: book.progress?.page || 1, total: book.progress?.total || 0,
+        onJump: (target) => jumpToPage(target),
+        labelForTarget: (target) => t('Ir para página {page}', { page: target }),
         onPage: (page, total) => {
           if (version !== renderVersion || !jriReader) return;
           pageNumber = page;
@@ -1247,6 +1268,7 @@ async function openBook(book, asAudiobook = false) {
       });
       $('#book-sidebar-jump-page').disabled = false;
       $('#book-sidebar-jump-form button').disabled = false;
+      $('#book-sidebar-index').disabled = false;
       loadBookSidebarNotes(book.id);
       return;
     }
@@ -1257,6 +1279,7 @@ async function openBook(book, asAudiobook = false) {
     $('#book-sidebar-jump-page').max = String(pdf.numPages);
     $('#book-sidebar-jump-page').disabled = false;
     $('#book-sidebar-jump-form button').disabled = false;
+    $('#book-sidebar-index').disabled = false;
     pageNumber = Math.min(book.progress?.page || 1, pdf.numPages);
     await renderPage(true);
     if (version !== renderVersion) return;
@@ -1279,8 +1302,8 @@ async function openBook(book, asAudiobook = false) {
 async function renderPageIndex(page, viewport, textDivs, current, sourcePage) {
   const links = $('#page-index-links');
   links.replaceChildren();
-  const addLink = (left, top, right, bottom, target) => {
-    if (target === sourcePage || right <= left || bottom <= top) return;
+  const addLink = (left, top, right, bottom, target, printed = false) => {
+    if ((!printed && target === sourcePage) || right <= left || bottom <= top) return;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'page-index-link';
@@ -1291,8 +1314,14 @@ async function renderPageIndex(page, viewport, textDivs, current, sourcePage) {
     if (parseFloat(button.style.width) <= 0 || parseFloat(button.style.height) <= 0) return;
     button.title = t('Ir para página {page}', { page: target });
     button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', () => {
-      if (current === pdf && pageNumber === sourcePage) jumpToPage(target);
+    button.addEventListener('click', async () => {
+      if (current !== pdf || pageNumber !== sourcePage) return;
+      let destination = target;
+      if (printed) {
+        try { destination = await resolvePrintedPage(current, target); }
+        catch { /* Fall back to the physical PDF page. */ }
+      }
+      if (current === pdf && pageNumber === sourcePage) jumpToPage(destination);
     });
     links.append(button);
   };
@@ -1348,7 +1377,7 @@ async function renderPageIndex(page, viewport, textDivs, current, sourcePage) {
     const top = Math.min(...line.spans.map((span) => span.top));
     const bottom = Math.max(...line.spans.map((span) => span.bottom));
     if (linkedRects.some((rect) => rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top)) continue;
-    addLink(left, top, right, bottom, target);
+    addLink(left, top, right, bottom, target, !labels?.length);
   }
 }
 
@@ -1464,6 +1493,7 @@ async function jumpToPage(target) {
 
 function goHome() {
   ++renderVersion;
+  $('#book-sidebar-index').disabled = true;
   clearJumpBack();
   hideNoteMenu();
   pendingNote = null;
@@ -1633,7 +1663,38 @@ $('#search').addEventListener('input', () => renderLibrary(library));
 $('#back').addEventListener('click', goHome);
 $('#detail-back').addEventListener('click', goHome);
 $('#book-sidebar-back').addEventListener('click', goHome);
-$('#book-sidebar-page').addEventListener('click', () => $('#reader-scroll').focus({ preventScroll: true }));
+$('#book-sidebar-index').addEventListener('click', async () => {
+  const button = $('#book-sidebar-index');
+  const version = renderVersion;
+  const currentPdf = pdf;
+  const currentJri = jriReader;
+  if (!currentPdf && !currentJri) return;
+  button.disabled = true;
+  try {
+    let target;
+    if (currentJri) {
+      target = jriIndex ? currentJri.pageForSource(jriIndex.sourcePage, jriIndex.block) : null;
+    } else {
+      pdfIndexSearch ||= findPdfIndex(currentPdf, () => version === renderVersion && pdf === currentPdf);
+      target = await pdfIndexSearch;
+    }
+    if (version !== renderVersion || pdf !== currentPdf || jriReader !== currentJri) return;
+    if (target === null) {
+      $('#reader-error').textContent = t('Não foi possível localizar o início do índice.');
+      $('#reader-error').hidden = false;
+    } else {
+      $('#reader-error').hidden = true;
+      await jumpToPage(target);
+    }
+  } catch (error) {
+    if (version !== renderVersion) return;
+    pdfIndexSearch = null;
+    $('#reader-error').textContent = t('Não foi possível localizar o início do índice.');
+    $('#reader-error').hidden = false;
+  } finally {
+    if (version === renderVersion) button.disabled = false;
+  }
+});
 $('#book-sidebar-start').addEventListener('click', () => {
   if (!pdf && !jriReader) return;
   jumpToPage(1);

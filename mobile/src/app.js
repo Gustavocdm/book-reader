@@ -2,7 +2,7 @@ import * as pdfjs from 'pdfjs-dist/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { App } from '@capacitor/app';
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
-import { destinationPage } from '../../src/pdf-index.mjs';
+import { destinationPage, hasIndexHeading, indexEntryPage, resolvePrintedPage, findPdfIndex, findJriIndex } from '../../src/pdf-index.mjs';
 import { createJumpHistory } from '../../src/jump-navigation.mjs';
 import { toggleCategory } from '../../src/category-filter.mjs';
 import {
@@ -31,6 +31,8 @@ const jumpHistory = createJumpHistory();
 let book = null;
 let pdf = null;
 let jriReader = null;
+let jriIndex = null;
+let pdfIndexSearch = null;
 let loadingTask = null;
 let pageNumber = 1;
 let scaleFactor = 1;
@@ -331,6 +333,7 @@ function renderLibraryBooks() {
     button.type = 'button';
     const cover = document.createElement('span');
     cover.className = 'book-cover';
+    cover.classList.toggle('jri-cover', item.format === 'jri');
     cover.textContent = item.format === 'jri' ? 'j.' : 'e.';
     cover.dataset.bookId = item.id;
     const title = document.createElement('strong');
@@ -461,6 +464,9 @@ async function closeReader() {
   jumpHistory.clear();
   updateJumpBack();
   openToken++;
+  jriIndex = null;
+  pdfIndexSearch = null;
+  $('#reader-index').disabled = true;
   renderToken++;
   renderTask?.cancel();
   textTask?.cancel();
@@ -474,6 +480,7 @@ async function closeReader() {
   if (oldPdf) await oldPdf.destroy();
   if (jriReader) { jriReader.destroy(); jriReader = null; }
   $('#reader-viewport').classList.remove('jri-mode');
+  $('#reader-view').classList.remove('jri-reading');
   $('#jri-view').hidden = true;
   $('#page-frame').hidden = true;
   $('#add-selection-note').hidden = true;
@@ -504,7 +511,9 @@ async function openReader(requestedPage) {
         : await getBookFile(book.id).then((file) => file.arrayBuffer());
       const converted = await decodeJri(saved);
       if (openToken !== currentToken) return;
+      jriIndex = findJriIndex(converted);
       $('#reader-viewport').classList.add('jri-mode');
+      $('#reader-view').classList.add('jri-reading');
       $('#jri-view').hidden = false;
       $('#zoom-in').hidden = $('#zoom-out').hidden = true;
       let opened = false;
@@ -513,6 +522,8 @@ async function openReader(requestedPage) {
       let jriSave = Promise.resolve();
       jriReader = mountJri($('#jri-view'), converted, {
         page: requestedPage || book.page || 1, total: book.total || 0,
+        onJump: (target) => jumpTo(target, true),
+        labelForTarget: (target) => t('Abrir página {page}', { page: target }),
         onPage: (page, total) => {
           if (openToken !== currentToken || !jriReader) return;
           pageNumber = page;
@@ -536,6 +547,7 @@ async function openReader(requestedPage) {
           }
         }
       });
+      $('#reader-index').disabled = false;
     } catch (error) {
       if (openToken === currentToken) message('#reader-error', t('Não foi possível abrir este livro.'));
       console.error('Unable to open JRI:', error);
@@ -555,6 +567,7 @@ async function openReader(requestedPage) {
     if (openToken !== currentToken) { await document.destroy(); return; }
     loadingTask = null;
     pdf = document;
+    $('#reader-index').disabled = false;
     pageNumber = Math.min(Math.max(1, requestedPage || book.page || 1), pdf.numPages);
     book = { ...book, total: pdf.numPages, lastOpened: new Date().toISOString() };
     await saveBook(book);
@@ -582,33 +595,81 @@ function updatePageStatus() {
   $('#next-page').disabled = !total || pageNumber >= total;
 }
 
-async function renderLinks(page, viewport, token) {
+async function renderLinks(page, viewport, token, content) {
   const layer = $('#pdf-links');
   layer.replaceChildren();
+  const current = pdf;
   let annotations;
   try { annotations = await page.getAnnotations({ intent: 'display' }); }
-  catch { return; }
-  if (token !== renderToken) return;
-  for (const annotation of annotations) {
-    if (annotation.subtype !== 'Link' || !annotation.dest || !annotation.rect) continue;
-    let target;
-    try { target = await destinationPage(pdf, annotation.dest); }
-    catch { continue; }
-    if (token !== renderToken) return;
-    if (!target) continue;
-    const rect = viewport.convertToViewportRectangle(annotation.rect);
-    const left = Math.min(rect[0], rect[2]);
-    const top = Math.min(rect[1], rect[3]);
+  catch { annotations = []; }
+  if (token !== renderToken || current !== pdf) return;
+  const linkedRects = [];
+  const addLink = (left, top, right, bottom, target, printed = false) => {
+    if ((!printed && target === page.pageNumber) || right <= left || bottom <= top) return;
     const link = document.createElement('button');
     link.type = 'button';
     link.className = 'pdf-link';
     link.style.left = `${left}px`;
     link.style.top = `${top}px`;
-    link.style.width = `${Math.abs(rect[2] - rect[0])}px`;
-    link.style.height = `${Math.abs(rect[3] - rect[1])}px`;
+    link.style.width = `${right - left}px`;
+    link.style.height = `${bottom - top}px`;
     link.setAttribute('aria-label', t('Abrir página {page}', { page: target }));
-    link.addEventListener('click', () => jumpTo(target, true));
+    link.addEventListener('click', async () => {
+      let destination = target;
+      if (printed) {
+        try { destination = await resolvePrintedPage(current, target); }
+        catch { /* Fall back to the physical PDF page. */ }
+      }
+      if (current === pdf) jumpTo(destination, true);
+    });
     layer.append(link);
+  };
+  for (const annotation of annotations) {
+    if (annotation.subtype !== 'Link' || !annotation.dest || !annotation.rect) continue;
+    let target;
+    try { target = await destinationPage(current, annotation.dest); }
+    catch { continue; }
+    if (token !== renderToken || current !== pdf) return;
+    if (!target) continue;
+    const rect = viewport.convertToViewportRectangle(annotation.rect);
+    const left = Math.min(rect[0], rect[2]);
+    const top = Math.min(rect[1], rect[3]);
+    const bounds = { left, top, right: Math.max(rect[0], rect[2]), bottom: Math.max(rect[1], rect[3]) };
+    linkedRects.push(bounds);
+    addLink(bounds.left, bounds.top, bounds.right, bounds.bottom, target);
+  }
+  const spans = content.items.filter((item) => typeof item.str === 'string' && item.str.trim() && item.transform)
+    .map((item) => {
+      const [left, baseline] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+      return {
+        text: item.str.trim(), left, right: left + (item.width || 0) * viewport.scale,
+        top: baseline - (item.height || 12) * viewport.scale, bottom: baseline + 3
+      };
+    }).sort((a, b) => a.top - b.top || a.left - b.left);
+  const lines = [];
+  for (const span of spans) {
+    const line = lines.at(-1);
+    if (line && Math.abs(line.top - span.top) < Math.max(4, (span.bottom - span.top) * .45))
+      line.spans.push(span);
+    else lines.push({ top: span.top, spans: [span] });
+  }
+  const lineText = (line) => line.spans.map((span) => span.text).join(' ');
+  if (!hasIndexHeading(lines.map(lineText))) return;
+  let labels = null;
+  try { labels = await current.getPageLabels(); } catch { /* Use physical page numbers. */ }
+  if (token !== renderToken || current !== pdf) return;
+  for (const line of lines) {
+    const target = indexEntryPage(lineText(line), current.numPages, labels);
+    if (target === null) continue;
+    const bounds = {
+      left: Math.min(...line.spans.map((span) => span.left)),
+      right: Math.max(...line.spans.map((span) => span.right)),
+      top: Math.min(...line.spans.map((span) => span.top)),
+      bottom: Math.max(...line.spans.map((span) => span.bottom))
+    };
+    if (linkedRects.some((rect) => rect.left < bounds.right && rect.right > bounds.left &&
+      rect.top < bounds.bottom && rect.bottom > bounds.top)) continue;
+    addLink(bounds.left, bounds.top, bounds.right, bounds.bottom, target, !labels?.length);
   }
 }
 
@@ -661,7 +722,7 @@ async function renderPage() {
     textTask = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport });
     await textTask.render();
     if (token !== renderToken) return;
-    await renderLinks(page, viewport, token);
+    await renderLinks(page, viewport, token, content);
     return token === renderToken;
   } catch (error) {
     if (error?.name === 'RenderingCancelledException' || token !== renderToken) return;
@@ -863,6 +924,35 @@ $('#detail-remove').addEventListener('click', async () => {
 $('#reader-back').addEventListener('click', async () => {
   await closeReader();
   openDetail(book);
+});
+$('#reader-index').addEventListener('click', async () => {
+  const button = $('#reader-index');
+  const token = openToken;
+  const currentPdf = pdf;
+  const currentJri = jriReader;
+  if (!currentPdf && !currentJri) return;
+  button.disabled = true;
+  try {
+    let target;
+    if (currentJri) {
+      target = jriIndex ? currentJri.pageForSource(jriIndex.sourcePage, jriIndex.block) : null;
+    } else {
+      pdfIndexSearch ||= findPdfIndex(currentPdf, () => openToken === token && pdf === currentPdf);
+      target = await pdfIndexSearch;
+    }
+    if (openToken !== token || pdf !== currentPdf || jriReader !== currentJri) return;
+    if (target === null) message('#reader-error', t('Não foi possível localizar o início do índice.'));
+    else {
+      message('#reader-error');
+      await jumpTo(target, true);
+    }
+  } catch (error) {
+    if (openToken !== token) return;
+    pdfIndexSearch = null;
+    message('#reader-error', t('Não foi possível localizar o início do índice.'));
+  } finally {
+    if (openToken === token) button.disabled = false;
+  }
 });
 $('#previous-page').addEventListener('click', () => jumpTo(pageNumber - 1));
 $('#next-page').addEventListener('click', () => jumpTo(pageNumber + 1));

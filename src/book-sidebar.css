@@ -20,6 +20,7 @@
 .book-sidebar-link { display: flex; align-items: center; gap: 11px; width: 100%; padding: 11px 10px; border: 0; border-radius: 7px; background: transparent; color: #71816c; text-align: left; font-size: 12px; font-weight: 600; }
 .book-sidebar-link > span:first-child { width: 18px; color: #8aa282; text-align: center; font-size: 17px; }
 .book-sidebar-link:hover, .book-sidebar-link:focus-visible, .book-sidebar-link.active { background: #eef2eb; color: #536f4d; }
+.book-sidebar-link:disabled { opacity: .5; cursor: not-allowed; background: transparent; }
 .book-sidebar-jump-form { margin: 17px 5px 0; }
 .book-sidebar-jump-form label { display: block; margin-bottom: 8px; color: #9ca99a; font-size: 10px; font-weight: 700; letter-spacing: 1.3px; }
 .book-sidebar-jump-form > div { display: flex; gap: 6px; }
