@@ -51,7 +51,9 @@ button:disabled { cursor: default; opacity: .35; }
 .category-options { margin-top: 16px; }
 .sheet .category-option { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; overflow-wrap: anywhere; }
 .sheet .category-option input { flex: none; width: 20px; height: 20px; min-height: 20px; accent-color: #637d5b; }
-.detail-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.detail-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; align-items: stretch; }
+.detail-actions .text-danger { grid-column: 1 / -1; justify-self: start; padding: 0; text-align: left; }
+.detail-convert-status { margin: 8px 0 0; font-size: 13px; }
 .text-danger { min-height: 44px; border: 0; background: transparent; color: #af5f53; font-size: 13px; font-weight: 600; }
 .detail-notes { margin-top: 40px; }
 .detail-notes h2 { font: bold 23px Georgia, serif; }
